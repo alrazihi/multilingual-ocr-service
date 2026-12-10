@@ -13,8 +13,12 @@ class DocumentArtifact {
     this.size = data.size || 0;
     this.width = data.width || null;
     this.height = data.height || null;
-    this.pages = data.pages || null;
+    this.pages = data.pages !== undefined ? (Array.isArray(data.pages) ? data.pages : [data.pages]) : null;
     this.metadata = data.metadata || {};
+    // Derive format from extension (e.g., ".pdf" → "pdf")
+    this.format = data.extension ? data.extension.replace('.', '').toLowerCase() : null;
+    // Derive pageCount from pages length or explicit data.pageCount
+    this.pageCount = data.pageCount !== undefined ? data.pageCount : (this.pages ? this.pages.length : 0);
   }
 
   toBuffer() {

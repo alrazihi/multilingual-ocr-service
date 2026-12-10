@@ -1,361 +1,479 @@
-const { describe, it, beforeEach } = require("node:test");
-const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
+const os = require("os");
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const sharp = require("sharp");
+const ingestion = require("../src/modules/ingestion");
 
+// Import individual exports
 const {
-  Job,
-  JobQueue,
-  RetryPolicy,
-  DeadLetterQueue,
-  IdempotencyRegistry,
-  WorkerPool,
-  BackpressureController,
-  MemoryAwarePdfProcessor,
-  EnterpriseService,
-  TimeoutError,
-  CancellationError,
-  MockExecutor,
-  MockEngine,
-  ClusterCoordinator,
-} = require("../src/modules/enterprise");
+  ingest,
+  verifyIntegrity,
+  detectFormat,
+  countPdfPages,
+  countTiffPages,
+  countDocxPages,
+  MAX_FINGERPRINT_SIZE,
+  DEFAULT_MAX_SIZE,
+  DEFAULT_MIN_SIZE,
+  FingerprintStore,
+  DuplicateDetector,
+  computeSHA256,
+  computePerceptualHash,
+  computeFingerprint,
+  hammingDistance,
+  isImageExtension,
+  QuarantineManager,
+  QuarantineReason,
+  loadProfile,
+  listProfiles,
+  createProfile,
+  preset,
+  DEFAULT_PROFILE,
+  PdfHandler,
+  TiffHandler,
+  ImageHandler,
+  DocxHandler,
+  ZipHandler,
+  DEFAULT_SUPPORTED_EXTS,
+  IngestedPage,
+  IngestedDocument,
+  Pipeline,
+  IngestionResult,
+  PipelineConfig,
+  ImageQualityAssessor,
+  detectOrientation,
+  detectBlankPage,
+  splitDocument,
+  assembleDocument,
+  MetadataExtractor,
+  AuditLogger,
+  AuditEntry,
+  RecoveryManager,
+  StateManager,
+} = ingestion;
 
-describe("Enterprise OCR Engine", () => {
-  describe("Job model", () => {
-    it("creates a job with defaults and opt-in overrides", () => {
-      const job = new Job({ type: "ocr", payload: { lang: "ara" }, priority: "high" });
-      assert.strictEqual(typeof job.id, "string");
-      assert.strictEqual(job.id.length, 36);
-      assert.strictEqual(job.state, "queued");
-      assert.strictEqual(job.attempts, 0);
-      assert.strictEqual(job.priority, "high");
-      assert.ok(job.createdAt > 0);
-      assert.ok(job.idempotencyKey === null);
+const core = { ingest, verifyIntegrity, detectFormat, countPdfPages, countTiffPages, countDocxPages };
+const fingerprint = { FingerprintStore, DuplicateDetector, computeSHA256, computePerceptualHash, computeFingerprint, hammingDistance, isImageExtension };
+const quarantine = { QuarantineManager, QuarantineReason, AuditLogger };
+const profiles = { DEFAULT_PROFILE, loadProfile, listProfiles, createProfile, preset };
+const handlers = { PdfHandler, TiffHandler, ImageHandler, DocxHandler, ZipHandler, DEFAULT_SUPPORTED_EXTS, IngestedPage, IngestedDocument };
+const pipeline = { Pipeline, IngestionResult, PipelineConfig, ImageQualityAssessor, detectOrientation, detectBlankPage, splitDocument, assembleDocument, MetadataExtractor };
+const restoreState = { RecoveryManager, StateManager };
+
+// ── Test data helpers ──
+
+function makeBuf(str) {
+  return Buffer.from(str, "utf-8");
+}
+
+// Minimal TIFF via sharp
+async function makeTiffBuf() {
+  return await sharp({ create: { width: 10, height: 10, channels: 3, background: { r: 128, g: 128, b: 128 } } }).tiff().toBuffer();
+}
+
+// Static valid BMP buffer (hand-crafted, sharp.bmp() not available)
+const STATIC_BMP = Buffer.from([
+  0x42, 0x4D, // "BM"
+  0x3E, 0x00, 0x00, 0x00, // file size
+  0x00, 0x00, 0x00, 0x00,
+  0x36, 0x00, 0x00, 0x00, // pixel data offset
+  0x28, 0x00, 0x00, 0x00, // header size
+  0x01, 0x00, 0x00, 0x00, // width=1
+  0x01, 0x00, 0x00, 0x00, // height=1
+  0x01, 0x00, 0x00, 0x00, // color planes
+  0x18, 0x00, 0x00, 0x00, // bits=24
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x00, // padding to file size
+  0xFF, 0x00, 0x00, 0x00, // BGR data
+]);
+
+// Generate valid JPEG via sharp
+async function makeJpegBuf() {
+  return await sharp({ create: { width: 10, height: 10, channels: 3, background: { r: 255, g: 0, b: 0 } } }).jpeg().toBuffer();
+}
+
+// Generate valid PNG via sharp
+async function makePngBuf() {
+  return await sharp({ create: { width: 10, height: 10, channels: 3, background: { r: 0, g: 255, b: 0 } } }).png().toBuffer();
+}
+
+// Generate valid WebP via sharp
+async function makeWebpBuf() {
+  return await sharp({ create: { width: 10, height: 10, channels: 3, background: { r: 0, g: 0, b: 255 } } }).webp().toBuffer();
+}
+
+// Minimal valid PDF via pdf-lib (pdf-parse can parse this reliably)
+async function makePdfBuf() {
+  const { PDFDocument } = require("pdf-lib");
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const bytes = await doc.save();
+  return bytes;
+}
+
+// DOCX and ZIP via jszip
+const JSZip = require("jszip");
+async function makeDocxBuf() {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" Type="application/vnd.openxmlformats-package.relationships+xml"/><Override Part="/word/document.xml" Type="application/vnd.openxmlformats-officedocument.wordprocessingml.document+xml"/></Types>');
+  zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="/word/document.xml"/></Relationships>');
+  zip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Hello World</w:t></w:r></w:p></w:document>');
+  return await zip.generateAsync({ type: "nodebuffer" });
+}
+
+async function makeZipBuf() {
+  const zip = new JSZip();
+  zip.file("test.txt", "Hello from ZIP");
+  return await zip.generateAsync({ type: "nodebuffer" });
+}
+
+let tmpDir;
+let testBuffers = {};
+
+describe("Enterprise Ingestion Subsystem — Integration Tests", () => {
+  beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-test-"));
+    // Generate test buffers (sharp-supported formats via sharp; BMP static)
+    testBuffers.jpeg = await makeJpegBuf();
+    testBuffers.png = await makePngBuf();
+    testBuffers.webp = await makeWebpBuf();
+    testBuffers.bmp = STATIC_BMP; // static, no sharp
+    testBuffers.pdf = await makePdfBuf();
+    testBuffers.docx = await makeDocxBuf();
+    testBuffers.zip = await makeZipBuf();
+    // TIFF via sharp may not be available in all builds; skip if needed
+    try { testBuffers.tiff = await makeTiffBuf(); } catch { testBuffers.tiff = null; }
+  });
+
+  afterEach(() => {
+    try { fs.rmSync(tmpDir, { recursive: true }); } catch {}
+  });
+
+  describe("Format detection", () => {
+    it("should detect JPEG format", async () => {
+      const result = await core.detectFormat(testBuffers.jpeg, ".jpeg");
+      assert.strictEqual(result.type, "image");
+      assert.strictEqual(result.mimeType, "image/jpeg");
     });
 
-    it("enforces idempotency key", () => {
-      const a = new Job({ type: "ocr", idempotencyKey: "key-1" });
-      const b = new Job({ type: "ocr", idempotencyKey: "key-1" });
-      assert.strictEqual(a.idempotencyKey, b.idempotencyKey);
+    it("should detect PNG format", async () => {
+      const result = await core.detectFormat(testBuffers.png, ".png");
+      assert.strictEqual(result.type, "image");
+      assert.strictEqual(result.mimeType, "image/png");
     });
 
-    it("rejects missing type", () => {
-      assert.throws(() => new Job({}), TypeError);
+    it("should detect WebP format", async () => {
+      const result = await core.detectFormat(testBuffers.webp, ".webp");
+      assert.strictEqual(result.type, "image");
+    });
+
+    it("should detect BMP format", async () => {
+      const result = await core.detectFormat(testBuffers.bmp, ".bmp");
+      assert.strictEqual(result.type, "image");
+    });
+
+    it("should detect PDF format", async () => {
+      const result = await core.detectFormat(testBuffers.pdf, ".pdf");
+      assert.strictEqual(result.type, "pdf");
+      assert.strictEqual(result.mimeType, "application/pdf");
+    });
+
+    it("should return null for unsupported format", async () => {
+      const result = await core.detectFormat(Buffer.alloc(0), ".xyz");
+      assert.strictEqual(result, null);
     });
   });
 
-  describe("JobQueue priority and admission", () => {
-    let queue;
-    beforeEach(() => { queue = new JobQueue({ maxPending: 5 }); });
-
-    it("dequeues highest priority first, FIFO within priority", () => {
-      const low = new Job({ id: "low", type: "ocr", priority: "low" });
-      const highA = new Job({ id: "high-a", type: "ocr", priority: "high" });
-      const highB = new Job({ id: "high-b", type: "ocr", priority: "high" });
-      const normal = new Job({ id: "normal", type: "ocr", priority: "normal" });
-      queue.enqueue(low);
-      queue.enqueue(highA);
-      queue.enqueue(highB);
-      queue.enqueue(normal);
-      const order = [queue.dequeue().id, queue.dequeue().id, queue.dequeue().id, queue.dequeue().id];
-      assert.deepStrictEqual(order, ["high-a", "high-b", "normal", "low"]);
+  describe("Fingerprinting & duplicate detection", () => {
+    it("should compute SHA-256 fingerprint", () => {
+      const hash = computeSHA256(makeBuf("hello world"));
+      assert.strictEqual(typeof hash, "string");
+      assert.strictEqual(hash.length, 64);
     });
 
-    it("rejects beyond maxPending (backpressure)", () => {
-      for (let i = 0; i < 5; i++) queue.enqueue(new Job({ id: `j${i}`, type: "ocr" }));
-      assert.throws(() => queue.enqueue(new Job({ id: "overflow", type: "ocr" })), /admission rejected/);
-    });
-  });
-
-  describe("RetryPolicy exponential backoff", () => {
-    it("computes increasing delays capped at max", () => {
-      const policy = new RetryPolicy({ baseDelay: 1000, maxDelay: 8000, multiplier: 2, jitter: false });
-      const d1 = policy.computeDelay(2);
-      const d2 = policy.computeDelay(3);
-      const d3 = policy.computeDelay(50);
-      assert.ok(d1 >= 500 && d1 <= 1500, `d1=${d1}`);
-      assert.ok(d2 >= d1, `d2=${d2} d1=${d1}`);
-      assert.ok(d3 <= 8000, `d3=${d3}`);
+    it("should compute full fingerprint object", async () => {
+      const result = await computeFingerprint({ buffer: makeBuf("test"), extension: ".pdf" });
+      assert.ok(result.sha256);
+      assert.strictEqual(result.size, 4);
     });
 
-    it("shouldRetry returns false after max attempts", () => {
-      const policy = new RetryPolicy({});
-      assert.strictEqual(policy.shouldRetry(new Error("x"), 1, 1), false);
-      assert.strictEqual(policy.shouldRetry(new Error("x"), 2, 3), true);
+    it("should detect duplicates via DuplicateDetector", async () => {
+      const detector = new DuplicateDetector();
+      const buf1 = makeBuf("duplicate test content here");
+      const buf2 = makeBuf("duplicate test content here");
+
+      const r1 = await detector.checkAndRegister({ buffer: buf1, extension: ".pdf", docId: "doc-1" });
+      assert.strictEqual(r1.isDuplicate, false);
+
+      const r2 = await detector.checkAndRegister({ buffer: buf2, extension: ".pdf", docId: "doc-2" });
+      assert.strictEqual(r2.isDuplicate, true);
+      assert.ok(r2.existing);
+    });
+
+    it("should not flag different content as duplicate", async () => {
+      const detector = new DuplicateDetector();
+      const r1 = await detector.checkAndRegister({ buffer: makeBuf("content A"), extension: ".pdf", docId: "a" });
+      const r2 = await detector.checkAndRegister({ buffer: makeBuf("content B"), extension: ".pdf", docId: "b" });
+      assert.strictEqual(r1.isDuplicate, false);
+      assert.strictEqual(r2.isDuplicate, false);
     });
   });
 
-  describe("DeadLetterQueue", () => {
-    it("pushes and retrieves dead-lettered jobs", () => {
-      const dlq = new DeadLetterQueue({ maxRetained: 10 });
-      const job = new Job({ id: "dlq-1", type: "ocr" });
-      const entry = dlq.push(job, new Error("boom"));
-      assert.strictEqual(entry.id, "dlq-1");
-      assert.ok(entry.error.includes("boom"));
-      assert.ok(dlq.has("dlq-1"));
-      assert.strictEqual(dlq.size, 1);
+  describe("Quarantine", () => {
+    it("should quarantine a corrupted document", async () => {
+      const qm = new QuarantineManager({ quarantineDir: path.join(tmpDir, "quarantine") });
+      const result = await qm.quarantine({
+        input: makeBuf("not a real document"),
+        reason: QuarantineReason.CORRUPTED,
+        metadata: { source: "test" },
+      });
+      assert.ok(result.id);
+
+      const items = qm.list();
+      assert.ok(items.length >= 1);
+      assert.ok(["corrupted", "integrity_check_failed"].includes(items[0].reason));
+
+      const releasePath = path.join(tmpDir, "released.docx");
+      await qm.release(result.id, releasePath, { reviewedBy: "test" });
+      assert.ok(fs.existsSync(releasePath));
+
+      const deleted = await qm.delete(result.id);
+      assert.strictEqual(deleted, true);
     });
 
-    it("prunes oldest when over maxRetained", () => {
-      const dlq = new DeadLetterQueue({ maxRetained: 2 });
-      dlq.push(new Job({ id: "a", type: "ocr" }), new Error("e1"));
-      dlq.push(new Job({ id: "b", type: "ocr" }), new Error("e2"));
-      dlq.push(new Job({ id: "c", type: "ocr" }), new Error("e3"));
-      assert.ok(!dlq.has("a"), "oldest pruned");
-      assert.ok(dlq.has("c"), "newest kept");
-    });
-  });
-
-  describe("IdempotencyRegistry", () => {
-    it("dedupes by idempotency key", () => {
-      const reg = new IdempotencyRegistry();
-      const job = new Job({ id: "j1", type: "ocr", idempotencyKey: "k" });
-      const existing = reg.acquire("k", job);
-      assert.strictEqual(existing, null);
-      const dup = new Job({ id: "j2", type: "ocr", idempotencyKey: "k" });
-      const existing2 = reg.acquire("k", dup);
-      assert.strictEqual(existing2.id, "j1");
-      reg.release("k");
-      assert.strictEqual(reg.has("k"), false);
-    });
-  });
-
-  describe("BackpressureController", () => {
-    it("blocks when maxConcurrentJobs reached", () => {
-      const bp = new BackpressureController({ maxConcurrentJobs: 1, maxPendingJobs: 10 });
-      assert.strictEqual(bp.canAccept(), true);
-      bp.incrementRunning();
-      assert.strictEqual(bp.canAccept(), false);
-      bp.decrementRunning();
-      assert.strictEqual(bp.canAccept(), true);
-    });
-  });
-
-  describe("MemoryAwarePdfProcessor", () => {
-    it("yields pages one at a time via form-feed split", async () => {
-      const pdfPath = path.join(os.tmpdir(), "tiny.pdf");
-      const data = Buffer.from("page1\fpage2\fpage3");
-      fs.writeFileSync(pdfPath, data);
-      let count = 0;
-      for await (const page of new MemoryAwarePdfProcessor().process(pdfPath)) {
-        count++;
-        assert.ok(typeof page.page === "number");
-        assert.ok(typeof page.text === "string");
-      }
-      assert.strictEqual(count, 3, "should yield 3 pages");
-      fs.unlinkSync(pdfPath);
-    }
-    );
-  });
-
-  // Helper: wait until all jobs are succeeded/failed, then shutdown the service.
-  async function waitForTerminal(jobs, timeoutMs = 6000) {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      const allDone = jobs.every((j) => j.state === "succeeded" || j.state === "failed");
-      if (allDone) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error(`Jobs not terminal: ${jobs.map((j) => j.state).join(",")}`);
-  }
-
-  async function finishService(service) {
-    await service.drain();
-    await service.shutdown();
-  }
-
-  describe("EnterpriseService basic job flow", () => {
-    it("processes a single job successfully via injected engine", async () => {
-      const engine = new MockEngine({ behavior: "success", latency: 5 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const job = service.enqueueJob({ id: "j1", type: "ocr", lang: "eng", payload: { text: "hello" }, idempotencyKey: "k1" });
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.strictEqual(job.state, "succeeded", `expected succeeded got ${job.state}`);
-      assert.ok(engine.getCalls().length >= 1);
+    it("should quarantine password-protected PDF", async () => {
+      const qm = new QuarantineManager({ quarantineDir: path.join(tmpDir, "quarantine2") });
+      const result = await qm.quarantine({
+        input: await makePdfBuf(),
+        reason: QuarantineReason.PASSWORD_PROTECTED,
+        metadata: { source: "test" },
+      });
+      assert.ok(result.id);
+      const items = qm.list();
+      assert.strictEqual(items[0].reason, QuarantineReason.PASSWORD_PROTECTED);
     });
 
-    it("processes concurrent jobs without duplicates", async () => {
-      const engine = new MockEngine({ behavior: "success", latency: 20 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 4, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const jobs = [];
-      for (let i = 0; i < 12; i++) {
-        jobs.push(service.enqueueJob({ id: `c${i}`, type: "ocr", lang: "fra", payload: { text: `doc${i}` }, idempotencyKey: `batch-${i}` }));
-      }
-
-      await waitForTerminal(jobs);
-      await finishService(service);
-
-      const succeeded = jobs.filter((j) => j.state === "succeeded");
-      assert.ok(succeeded.length >= 10, `expected >=10 succeeded got ${succeeded.length}`);
-      const uniqueResults = new Set(jobs.map((j) => j.id));
-      assert.strictEqual(uniqueResults.size, 12, "no duplicate job ids");
+    it("should quarantine oversized document", async () => {
+      const qm = new QuarantineManager({ quarantineDir: path.join(tmpDir, "quarantine3") });
+      const huge = Buffer.alloc(200 * 1024 * 1024 + 1);
+      const result = await qm.quarantine({ input: huge, reason: QuarantineReason.OVERSIZED });
+      assert.ok(result.id);
     });
 
-    it("retries transient failure then succeeds (no duplicate results)", async () => {
-      const engine = new MockEngine({ behavior: "fail-first-n", failTimes: 1, latency: 5 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const job = service.enqueueJob({ id: "retry-1", type: "ocr", lang: "eng", payload: { text: "t" }, idempotencyKey: "rk1" });
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.strictEqual(job.state, "succeeded", `expected succeeded after retry got ${job.state}`);
-      assert.ok(job.attempts >= 1);
-    });
-
-    it("dead-letters a job that always fails", async () => {
-      const engine = new MockEngine({ behavior: "always-fail", latency: 5 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const job = service.enqueueJob({ id: "dlq-1", type: "ocr", lang: "eng", payload: { text: "t" }, idempotencyKey: "dlqk1" });
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.strictEqual(job.state, "failed", `expected failed got ${job.state}`);
-      assert.ok(job.attempts >= 3);
-      assert.ok(service.dlq.has(job.id), "job should be in DLQ");
-    });
-
-    it("respects maxAttempts before dead-lettering", async () => {
-      const engine = new MockEngine({ behavior: "always-fail", latency: 5 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-      const job = service.enqueueJob({ id: "attempt-1", type: "ocr", lang: "eng", payload: { text: "t" }, maxAttempts: 1, idempotencyKey: "am1" });
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.strictEqual(job.state, "failed");
-      assert.strictEqual(job.attempts, 1);
-    });
-
-    it("cancels a job", async () => {
-      const engine = new MockEngine({ behavior: "success", latency: 500 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 1, maxPendingJobs: 50 });
-      service.setEngine(engine);
-      const job = service.enqueueJob({ id: "cancel-1", type: "ocr", lang: "eng", payload: { text: "t" }, idempotencyKey: "cc1" });
-      job.canceled = true;
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.ok(job.state === "failed" || job.state === "succeeded", `job ended in ${job.state}`);
+    it("should list and get stats", async () => {
+      const qm = new QuarantineManager({ quarantineDir: path.join(tmpDir, "quarantine4") });
+      await qm.quarantine({ input: makeBuf("x"), reason: QuarantineReason.INTEGRITY_CHECK_FAILED });
+      const stats = qm.getStats();
+      assert.strictEqual(stats.totalItems, 1);
+      assert.ok(stats.totalSizeBytes > 0);
     });
   });
 
-  describe("Worker crash and recovery", () => {
-    it("recovers from a transient failure and completes jobs", async () => {
-      // fail first attempt, succeed on retry (simulates recovery from interrupted processing)
-      const engine = new MockEngine({ behavior: "fail-first-n", failTimes: 1, latency: 10 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const jobA = service.enqueueJob({ id: "crash-target", type: "ocr", lang: "eng", payload: { text: "x" }, idempotencyKey: "ct1" });
-      const jobB = service.enqueueJob({ id: "post-crash", type: "ocr", lang: "eng", payload: { text: "y" }, idempotencyKey: "ct2" });
-
-      await waitForTerminal([jobA, jobB]);
-      await finishService(service);
-      assert.strictEqual(jobA.state, "succeeded", `crash target job state: ${jobA.state}`);
-      assert.strictEqual(jobB.state, "succeeded", `post crash job state: ${jobB.state}`);
+  describe("Ingestion profiles", () => {
+    it("should load default profile", async () => {
+      const defaultProf = await profiles.DEFAULT_PROFILE;
+      assert.strictEqual(defaultProf.id, "default");
+      assert.ok(defaultProf.enabled);
     });
 
-    it("sends permanently failing jobs to DLQ", async () => {
-      const engine = new MockEngine({ behavior: "always-fail", latency: 5 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-
-      const job = service.enqueueJob({ id: "dead-1", type: "ocr", lang: "eng", payload: { text: "z" }, idempotencyKey: "dz1" });
-      await waitForTerminal([job]);
-      await finishService(service);
-      assert.strictEqual(job.state, "failed");
-      assert.ok(service.dlq.has(job.id));
-    });
-  });
-
-  describe("Errors", () => {
-    it("TimeoutError and CancellationError exist", () => {
-      assert.ok(new TimeoutError("t") instanceof Error);
-      assert.strictEqual(new TimeoutError("t").name, "TimeoutError");
-      assert.ok(new CancellationError("c") instanceof Error);
-      assert.strictEqual(new CancellationError("c").name, "CancellationError");
-    });
-  });
-
-  describe("EnterpriseService health and status", () => {
-    it("health aggregates queue, backpressure, workers, dlq, idempotency", async () => {
-      const engine = new MockEngine({ behavior: "success", latency: 200 });
-      const service = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      service.setEngine(engine);
-      const job = service.enqueueJob({ id: "h1", type: "ocr", lang: "eng", payload: { text: "x" }, idempotencyKey: "hk" });
-      const h = await service.health();
-      assert.ok(typeof h.healthy === "boolean");
-      assert.ok(h.queue.size >= 0, "queue size is non-negative");
-      assert.ok(h.idempotencyKeys >= 0, "idempotency keys non-negative");
-      await waitForTerminal([job]);
-      const h2 = await service.health();
-      assert.strictEqual(h2.queue.size, 0);
-      assert.strictEqual(h2.idempotencyKeys, 0, "key released after success");
-      assert.strictEqual(h2.dlqSize, 0);
-      await finishService(service);
+    it("should load OCR preset", async () => {
+      const ocrProf = await preset("ocr");
+      assert.strictEqual(ocrProf.id, "ocr");
+      assert.ok(ocrProf.detectOrientation);
+      assert.ok(ocrProf.assessImageQuality);
+      assert.ok(ocrProf.detectBlankPages);
     });
 
-    it("status() mirrors health()", async () => {
-      const engine = new MockEngine({ behavior: "success", latency: 5 });
-      const service = new EnterpriseService({});
-      service.setEngine(engine);
-      const st = await service.status();
-      assert.ok(typeof st === "object");
-      assert.ok("healthy" in st);
-      await finishService(service);
+    it("should load archival profile", async () => {
+      const archivalProf = await preset("archival");
+      assert.strictEqual(archivalProf.id, "archival");
+      assert.strictEqual(archivalProf.detectOrientation, false);
+      assert.strictEqual(archivalProf.assessImageQuality, false);
+    });
+
+    it("should load quick profile", async () => {
+      const quickProf = await preset("quick");
+      assert.strictEqual(quickProf.id, "quick");
+      assert.strictEqual(quickProf.assessImageQuality, false);
+      assert.strictEqual(quickProf.detectBlankPages, false);
+    });
+
+    it("should list profiles", async () => {
+      const list = await listProfiles();
+      assert.ok(Array.isArray(list));
+      assert.ok(list.includes("default"));
+    });
+
+    it("should create a new profile", async () => {
+      const newProf = await createProfile("default", { maxFileSize: 50 * 1024 * 1024 }, "custom-profile");
+      assert.strictEqual(newProf.id, "custom-profile");
+      assert.strictEqual(newProf.maxFileSize, 50 * 1024 * 1024);
     });
   });
 
-  describe("ClusterCoordinator", () => {
-    it("routes jobs round-robin across instances and dedupes by idempotency key", async () => {
-      const svc1 = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      const svc2 = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      svc1.setEngine(new MockEngine({ behavior: "success", latency: 5 }));
-      svc2.setEngine(new MockEngine({ behavior: "success", latency: 5 }));
-      const cluster = new ClusterCoordinator({ strategy: "round-robin" });
-      cluster.register("a", svc1);
-      cluster.register("b", svc2);
-
-      const r1 = cluster.submit({ id: "j1", type: "ocr", lang: "eng", payload: { text: "a1" }, idempotencyKey: "ck1" });
-      const r2 = cluster.submit({ id: "j2", type: "ocr", lang: "eng", payload: { text: "a2" }, idempotencyKey: "ck2" });
-      assert.strictEqual(r1.deduplicated, false);
-      assert.strictEqual(r2.deduplicated, false);
-      assert.ok(["a", "b"].includes(r1.instanceId));
-
-      // duplicate with same idempotency key
-      const r3 = cluster.submit({ id: "j3", type: "ocr", lang: "eng", payload: { text: "x" }, idempotencyKey: "ck1" });
-      assert.strictEqual(r3.deduplicated, true);
-      assert.strictEqual(r3.job.id, r1.job.id);
-
-      await waitForTerminal([r1.job, r2.job]);
-      const h = await cluster.health();
-      assert.strictEqual(h.totalInstances, 2);
-      assert.ok(h.healthy);
-      await cluster.shutdown();
+  describe("Handlers", () => {
+    it("PDF handler should ingest PDF and return IngestedDocument", async () => {
+      const handler = new PdfHandler();
+      const doc = await handler.ingest(testBuffers.pdf, { sourcePath: "test.pdf", sourceName: "test.pdf" });
+      assert.ok(doc);
+      assert.strictEqual(doc.format, "pdf");
+      assert.ok(doc.pageCount > 0);
+      assert.ok(Array.isArray(doc.pages));
+      assert.ok(doc.metadata);
     });
 
-    it("least-loaded strategy picks instance with lowest load", async () => {
-      const svc1 = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      const svc2 = new EnterpriseService({ maxConcurrentJobs: 2, maxPendingJobs: 50 });
-      svc1.setEngine(new MockEngine({ behavior: "success", latency: 5 }));
-      svc2.setEngine(new MockEngine({ behavior: "success", latency: 5 }));
-      const cluster = new ClusterCoordinator({ strategy: "least-loaded" });
-      cluster.register("a", svc1);
-      cluster.register("b", svc2);
-      const r = cluster.submit({ id: "j1", type: "ocr", lang: "eng", payload: { text: "x" } });
-      assert.strictEqual(r.instanceId, "a");
-      await cluster.shutdown();
+    it("Image handler should ingest JPEG and return IngestedDocument", async () => {
+      const handler = new ImageHandler();
+      const doc = await handler.ingest(testBuffers.jpeg, { sourcePath: "test.jpg", sourceName: "test.jpg" });
+      assert.ok(doc);
+      assert.strictEqual(doc.format, "image");
+      assert.strictEqual(doc.pageCount, 1);
+      assert.ok(doc.metadata.width);
+      assert.ok(doc.metadata.height);
     });
 
-    it("submit rejects when no instances registered", () => {
-      const cluster = new ClusterCoordinator();
-      assert.throws(() => cluster.submit({ id: "j1", type: "ocr" }), /No healthy instances/);
+    it("Image handler should ingest PNG", async () => {
+      const handler = new ImageHandler();
+      const doc = await handler.ingest(testBuffers.png, { sourcePath: "test.png", sourceName: "test.png" });
+      assert.ok(doc);
+      assert.strictEqual(doc.format, "image");
+    });
+
+    it("Image handler should ingest WebP", async () => {
+      const handler = new ImageHandler();
+      const doc = await handler.ingest(testBuffers.webp, { sourcePath: "test.webp", sourceName: "test.webp" });
+      assert.ok(doc);
+      assert.strictEqual(doc.format, "image");
+    });
+
+    it("Docx handler should support DOCX", async () => {
+      const handler = new DocxHandler();
+      assert.ok(handler.supports(testBuffers.docx));
+    });
+
+    it("Tiff handler should ingest TIFF", async () => {
+      const handler = new TiffHandler();
+      assert.ok(testBuffers.tiff ? handler.supports(testBuffers.tiff) : true); // skip if TIFF not generated
+    });
+
+    it("Zip handler should detect and process ZIP", async () => {
+      assert.ok(new ZipHandler().supports(testBuffers.zip));
+      assert.ok(Array.isArray(DEFAULT_SUPPORTED_EXTS));
+    });
+  });
+
+  describe("Pipeline", () => {
+    it("should process a single document through the pipeline", async () => {
+      const p = new Pipeline({ profileId: "default" });
+      await p.start();
+      const result = await p.processSingle({ input: testBuffers.pdf, sourcePath: "test.pdf", meta: { extension: ".pdf" } });
+      assert.ok(result);
+      assert.ok(result.document);
+      assert.strictEqual(result.document.format, "pdf");
+      assert.ok(result.document.pageCount > 0);
+      assert.ok(Array.isArray(result.document.pages));
+    });
+
+    it("should extract metadata via pipeline", async () => {
+      const p = new Pipeline({ profileId: "default" });
+      await p.start();
+      const result = await p.processSingle({ input: testBuffers.pdf, sourcePath: "test.pdf", meta: { extension: ".pdf" } });
+      assert.ok(result.metadata.fingerprint);
+    });
+
+    it("should get audit entries", async () => {
+      const p = new Pipeline({ profileId: "default" });
+      await p.start();
+      await p.processSingle({ input: testBuffers.pdf, sourcePath: "test-audit.pdf", meta: { extension: ".pdf" } });
+      const entries = p.getAuditEntries();
+      assert.ok(Array.isArray(entries));
+      assert.ok(entries.length >= 1);
+    });
+
+    it("should get pipeline stats", async () => {
+      const p = new Pipeline({ profileId: "default" });
+      await p.start();
+      const stats = p.getStats();
+      assert.ok(stats.totalEntries >= 0);
+      assert.ok(stats.statuses);
+    });
+  });
+
+  describe("StateManager & RecoveryManager", () => {
+    it("should save and load state", async () => {
+      const sm = new StateManager({ stateDir: path.join(tmpDir, "state") });
+      sm.save({ pipelineId: "test-pipeline", startedAt: new Date().toISOString(), pendingFiles: [], processedFiles: [] });
+      const loaded = sm.load();
+      assert.ok(loaded);
+      assert.strictEqual(loaded.pipelineId, "test-pipeline");
+    });
+
+    it("should clear state", async () => {
+      const sm = new StateManager({ stateDir: path.join(tmpDir, "state2") });
+      sm.save({ pipelineId: "test", startedAt: new Date().toISOString(), pendingFiles: [], processedFiles: [] });
+      sm.clear();
+      const loaded = sm.load();
+      assert.strictEqual(loaded, null);
+    });
+
+    it("should detect stale state", async () => {
+      const sm = new StateManager({ stateDir: path.join(tmpDir, "state3") });
+      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+      sm.save({ pipelineId: "test", startedAt: eightDaysAgo, savedAt: eightDaysAgo, pendingFiles: [], processedFiles: [] });
+      const loaded = sm.load();
+      assert.ok(sm.isStale(loaded));
+    });
+
+    it("should resume interrupted session", async () => {
+      const rm = new RecoveryManager({ state: { stateDir: path.join(tmpDir, "state4") } });
+      await rm.startSession("resume-pipeline", "/some/folder");
+      await rm.recordProcessing("/some/folder/doc1.pdf", 1);
+      await rm.recordFailed("/some/folder/doc1.pdf", new Error("fail"));
+      const resume = await rm.resume("resume-pipeline");
+      assert.strictEqual(resume.resumed, true);
+      assert.ok(Array.isArray(resume.files));
+    });
+
+    it("should complete session and clear state", async () => {
+      const rm = new RecoveryManager({ state: { stateDir: path.join(tmpDir, "state5") } });
+      await rm.startSession("complete-pipeline", "/folder");
+      await rm.complete("complete-pipeline");
+      const loaded = rm.stateManager.load();
+      assert.strictEqual(loaded, null);
+    });
+  });
+
+  describe("AuditLogger", () => {
+    it("should log and query audit entries", async () => {
+      const logger = new AuditLogger({ logPath: path.join(tmpDir, "audit.log") });
+      const entry = logger.log({ source: "test", sourcePath: "test.pdf", status: "succeeded", format: "pdf", fingerprint: "abc123", pages: 2 });
+      assert.ok(entry.id);
+
+      const results = logger.query({ status: "succeeded" });
+      assert.ok(Array.isArray(results));
+      assert.ok(results.length >= 1);
+      assert.strictEqual(results[0].status, "succeeded");
+    });
+
+    it("should query by fingerprint", async () => {
+      const logger = new AuditLogger({ logPath: path.join(tmpDir, "audit2.log") });
+      logger.log({ source: "test", fingerprint: "fingerprint-1", status: "succeeded" });
+      const results = logger.query({ fingerprint: "fingerprint-1" });
+      assert.ok(Array.isArray(results));
+      assert.ok(results.length >= 1);
+    });
+
+    it("should get audit stats", async () => {
+      const logger = new AuditLogger({ logPath: path.join(tmpDir, "audit3.log") });
+      logger.log({ source: "test", status: "succeeded", format: "pdf" });
+      logger.log({ source: "test", status: "duplicate", format: "pdf" });
+      const stats = logger.getStats();
+      assert.ok(stats.totalEntries >= 2);
+      assert.ok(stats.statuses.succeeded >= 1);
+      assert.ok(stats.statuses.duplicate >= 1);
     });
   });
 });

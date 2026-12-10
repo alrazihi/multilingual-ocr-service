@@ -1,20 +1,50 @@
 {
-  "timestamp": "2026-12-10T16:32:03.449Z",
+  "timestamp": "2026-12-10T18:22:45.317Z",
   "node": "v24.14.0",
   "platform": "win32",
-  "single": {
-    "name": "single-instance c=4",
-    "count": 50,
-    "succeeded": 50,
-    "failed": 0,
-    "totalMs": 1428,
-    "avgMs": 1426,
-    "p50Ms": 1425,
-    "p95Ms": 1426,
-    "p99Ms": 1427,
-    "maxMs": 1427,
-    "throughputPerSec": 35.01,
-    "dlqSize": 0
+  "stress": {
+    "c2": {
+      "name": "single-instance c=2",
+      "count": 200,
+      "succeeded": 200,
+      "failed": 0,
+      "totalMs": 10871,
+      "avgMs": 10867,
+      "p50Ms": 10867,
+      "p95Ms": 10869,
+      "p99Ms": 10869,
+      "maxMs": 10869,
+      "throughputPerSec": 18.4,
+      "dlqSize": 0
+    },
+    "c8": {
+      "name": "single-instance c=8",
+      "count": 200,
+      "succeeded": 200,
+      "failed": 0,
+      "totalMs": 2787,
+      "avgMs": 2787,
+      "p50Ms": 2787,
+      "p95Ms": 2788,
+      "p99Ms": 2788,
+      "maxMs": 2788,
+      "throughputPerSec": 71.76,
+      "dlqSize": 0
+    },
+    "transientFailures": {
+      "name": "single-instance c=4",
+      "count": 50,
+      "succeeded": 50,
+      "failed": 0,
+      "totalMs": 1396,
+      "avgMs": 1396,
+      "p50Ms": 1396,
+      "p95Ms": 1396,
+      "p99Ms": 1396,
+      "maxMs": 1396,
+      "throughputPerSec": 35.82,
+      "dlqSize": 0
+    }
   },
   "retryDlq": {
     "name": "retry-dlq",
@@ -27,20 +57,5 @@
     "jobsSubmitted": 10,
     "failed": 10,
     "dlqSize": 10
-  },
-  "cluster": {
-    "name": "cluster x3",
-    "count": 90,
-    "succeeded": 90,
-    "failed": 0,
-    "totalMs": 862,
-    "avgMs": 859,
-    "p50Ms": 858,
-    "p95Ms": 859,
-    "p99Ms": 861,
-    "maxMs": 861,
-    "throughputPerSec": 104.41,
-    "healthyInstances": 3,
-    "totalInstances": 3
   }
 }
