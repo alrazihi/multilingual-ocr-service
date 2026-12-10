@@ -1,0 +1,42 @@
+{
+  "language": "english",
+  "direction": "ltr",
+  "samples": [
+    {
+      "id": "en-001",
+      "referenceText": "Invoice #1234 dated October 15, 2026 total amount: $5000.00",
+      "script": "latin",
+      "difficulty": "easy",
+      "tags": ["invoice", "numbers", "currency"]
+    },
+    {
+      "id": "en-002",
+      "referenceText": "Mr. Ahmed Mohamed Ali address: 123 Peace Road, 75002 Paris, France",
+      "script": "latin",
+      "difficulty": "medium",
+      "tags": ["name", "address"]
+    },
+    {
+      "id": "en-003",
+      "referenceText": "Quarterly sales report showing 15% revenue growth compared to last year",
+      "script": "latin",
+      "difficulty": "medium",
+      "tags": ["report", "business", "percent"]
+    },
+    {
+      "id": "en-004",
+      "referenceText": "Contract terms: the parties agree to execute all clauses stipulated herein",
+      "script": "latin",
+      "difficulty": "hard",
+      "tags": ["contract", "legal"]
+    },
+    {
+      "id": "en-005",
+      "referenceText": "Formal letter to the HR director regarding annual leave request of two weeks",
+      "script": "latin",
+      "difficulty": "easy",
+      "tags": ["letter", "hr"]
+    }
+  ],
+  "notes": "English golden corpus v1.0 — standard Latin script text with mixed case and numbers. No images yet; text-only references for CER/WER computation."
+}

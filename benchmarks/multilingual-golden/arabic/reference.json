@@ -1,0 +1,42 @@
+{
+  "language": "arabic",
+  "direction": "rtl",
+  "samples": [
+    {
+      "id": "ar-001",
+      "referenceText": "فاتورة رقم ١٢٣٤ التاريخ: ١٥ أكتوبر ٢٠٢٦ المبلغ الإجمالي: ٥٠٠٠ ريال",
+      "script": "arabic",
+      "difficulty": "easy",
+      "tags": ["invoice", "numbers"]
+    },
+    {
+      "id": "ar-002",
+      "referenceText": "السيد أحمد محمد علي العنوان: شارع الملك فهد الرياض المملكة العربية السعودية",
+      "script": "arabic",
+      "difficulty": "medium",
+      "tags": ["name", "address"]
+    },
+    {
+      "id": "ar-003",
+      "referenceText": "تقرير المبيعات الربع سنوي يوضح نمو الإيرادات بنسبة ١٥٪ مقارنة بالعام الماضي",
+      "script": "arabic",
+      "difficulty": "medium",
+      "tags": ["report", "business"]
+    },
+    {
+      "id": "ar-004",
+      "referenceText": "شروط وأحكام العقد: تلتزم الأطراف بتنفيذ جميع البنود المنصوص عليها في هذا الاتفاق",
+      "script": "arabic",
+      "difficulty": "hard",
+      "tags": ["contract", "legal"]
+    },
+    {
+      "id": "ar-005",
+      "referenceText": "خطاب رسمي إلى مدير الموارد البشرية بشأن طلب إجازة سنوية لمدة أسبوعين",
+      "script": "arabic",
+      "difficulty": "easy",
+      "tags": ["letter", "hr"]
+    }
+  ],
+  "notes": "Arabic golden corpus v1.0 — includes Eastern Arabic numerals (٠١٢٣٤٥٦٧٨٩) and standard MSA text. No images yet; text-only references for CER/WER computation."
+}

@@ -1,0 +1,42 @@
+{
+  "language": "french",
+  "direction": "ltr",
+  "samples": [
+    {
+      "id": "fr-001",
+      "referenceText": "Facture n° 1234 date: 15 octobre 2026 montant total: 5 000 €",
+      "script": "latin",
+      "difficulty": "easy",
+      "tags": ["invoice", "numbers", "currency"]
+    },
+    {
+      "id": "fr-002",
+      "referenceText": "Monsieur Ahmed Mohamed Ali adresse: 123 Rue de la Paix 75002 Paris France",
+      "script": "latin",
+      "difficulty": "medium",
+      "tags": ["name", "address"]
+    },
+    {
+      "id": "fr-003",
+      "referenceText": "Rapport des ventes trimestriel montrant une croissance des revenus de 15 % par rapport à l'an dernier",
+      "script": "latin",
+      "difficulty": "medium",
+      "tags": ["report", "business", "percent"]
+    },
+    {
+      "id": "fr-004",
+      "referenceText": "Conditions générales du contrat : les parties s'engagent à exécuter toutes les clauses stipulées",
+      "script": "latin",
+      "difficulty": "hard",
+      "tags": ["contract", "legal"]
+    },
+    {
+      "id": "fr-005",
+      "referenceText": "Courrier formel à la directrice des ressources humaines concernant une demande de congé annuel de deux semaines",
+      "script": "latin",
+      "difficulty": "easy",
+      "tags": ["letter", "hr", "diacritics"]
+    }
+  ],
+  "notes": "French golden corpus v1.0 — includes accented characters (é, à, ô, ç, œ, æ) and standard business French. No images yet; text-only references for CER/WER computation."
+}

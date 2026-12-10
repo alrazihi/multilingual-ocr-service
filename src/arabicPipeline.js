@@ -200,12 +200,22 @@ function detectTextDirection(text) {
   return "ltr";
 }
 
-function cleanOcrText(text) {
+function cleanOcrText(text, options = {}) {
   if (!text) return "";
-  return text
-    .replace(/\s+/g, " ")
-    .replace(/[^\x20-\x7E\u00A0-\u024F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g, "")
-    .trim();
+  const { preserveFrench = true, preserveUnicode = true } = options;
+  let cleaned = text.replace(/\s+/g, " ");
+  if (preserveFrench || preserveUnicode) {
+    // Preserve ASCII printable + Latin-1 Supplement + Latin Extended-A + Arabic blocks
+    // \x20-\x7E = ASCII printable
+    // \u00A0-\u024F = Latin-1 Supplement + Latin Extended-A (covers French accents, œ, æ, etc.)
+    // \u0600-\u06FF = Arabic
+    // \u0750-\u077F = Arabic Supplement
+    // \u08A0-\u08FF = Arabic Extended-A
+    cleaned = cleaned.replace(/[^\x20-\x7E\u00A0-\u024F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g, "");
+  } else {
+    cleaned = cleaned.replace(/[^\x20-\x7E\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g, "");
+  }
+  return cleaned.trim();
 }
 
 const ARABIC_PREFIXES = new Set(["ال", "لل", "و", "ف", "ب", "ك", "ل", "ي", "ت", "ن", "س", "أ", "إ", "آ", "م", "ه", "ها", "هم", "هن", "كم", "كن", "نا"]);
