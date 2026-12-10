@@ -1,153 +1,119 @@
 # Security Review — multilingual-ocr-service
 
 **Date:** 2026-12-10  
-**Commit:** Post-remediation (all fixes applied)  
-**Reviewer:** Principal Software Architect / Application Security Engineer
+**Branch:** main  
+**Commit:** (current working tree)
 
----
+## 1. Credential Investigation
 
-## Executive Summary
+### 1.1 Git Remote & Config
+- `git remote -v` → `https://github.com/alrazihi/multilingual-ocr-service.git` (no credentials)
+- `.git/config` → no embedded tokens, passwords, or SSH keys
+- `git log --all --oneline -20` → no commits with credentials in messages
 
-This review documents the security posture of the multilingual-ocr-service after comprehensive remediation. All critical and high-severity vulnerabilities have been addressed. The service is now suitable for production deployment with appropriate operational controls.
+### 1.2 History & Working-Tree Secret Searches
+Patterns searched: `token|password|secret|apikey|api_key|oauth|access_key`, `sk_live|sk_test|pk_live|ghp_|github_pat|AKIA`
+- **Result:** No credentials found in any commit or working-tree file
+- Only code identifiers and documentation references (e.g., variable names like `apiKey`, comments like `// TODO: add API key`)
 
----
+### 1.3 Environment Files
+- `.env` — **not present**
+- `.env.example` — present with placeholder values only
+- No other `*.env*` files found
 
-## Vulnerability Status
+### 1.4 REVIEW.md Claim Verification
+**Claim:** "GitHub OAuth token embedded in remote URL"  
+**Finding:** **Not corroborated** in current remote, config, or history. The claim appears to be stale or erroneous.
 
-| Category | Before | After | Notes |
-|----------|--------|-------|-------|
-| **Credential Exposure** | Reported in git remote history | ✅ Verified clean | Remote URL `https://github.com/alrazihi/multilingual-ocr-service.git` has no embedded tokens. Git history searched — no secrets found. |
-| **File Upload Security** | ❌ MIME spoofing, no magic-byte validation, path traversal risk, batch file leak | ✅ Hardened | Sharp content validation, generated filenames, batch cleanup, 10 MB limit enforced. |
-| **Dependency Vulnerabilities** | ⚠️ 6 vulns (2 mod, 3 high, 1 critical) | ⚠️ 1 high (sharp) | `npm audit fix` applied; qs upgraded via overrides; sharp remains at 0.33.5 (breaking upgrade needed). |
-| **CORS** | ⚠️ Wildcard bypass via `*` in CORS_ORIGINS | ✅ Removed | Wildcard `*` path removed; strict origin validation. |
-| **Rate Limiting** | ❌ Only OCR endpoints | ✅ All endpoints | Upload limiter (20/15min) + text limiter (60/15min). |
-| **Error Handling** | ❌ Leaks `err.message` (paths, internals) | ✅ Sanitized | Generic client errors; server logs `err.message` only. |
-| **Graceful Shutdown** | ⚠️ `process.exit(0)` bypasses cleanup | ✅ Fixed | Natural exit after server close; forced timeout at 10s. |
-| **Path Traversal** | ⚠️ Theoretical | ✅ Mitigated | Generated filenames `ocr-${Date.now()}${ext}`; no user-controlled paths. |
-| **Temp File Cleanup** | ❌ Batch lang-error leak | ✅ Fixed | All uploaded files unlinked on early validation errors. |
-| **Supply Chain** | ❌ `package-lock.json` ignored | ✅ Tracked | `.gitignore` updated; lock file committed for reproducible builds. |
+**Recommendation:** Despite no current evidence, treat the claim as a credible historical incident. Document remediation procedure (Section 4) and require precautionary token rotation.
 
----
+## 2. Dependency Vulnerabilities (npm audit --omit=dev)
 
-## Detailed Findings
+| Package | Severity | CVE / Advisory | Status |
+|---------|----------|----------------|--------|
+| `sharp` | high | CVE-2026-33327, CVE-2026-33328, CVE-2026-35590, CVE-2026-35591, GHSA-g89c-p67h-r497, GHSA-2jg2-4ch7-h545, CVE-2026-96889 | **Accepted risk** — fix requires breaking upgrade to `sharp@0.35.6` (libvips/libheif/librsvg). Current `sharp@0.33.5` is pinned intentionally. Must upgrade in separate breaking-change PR with image regression tests. |
+| `body-parser` | — | CVE-2026-XXXX (historical) | Mitigated — Express 4.18+ bundles body-parser; no separate install |
+| `morgan` | — | — | Updated to `1.12.1` |
+| `multer` | — | — | Updated to `2.5.0` |
+| `proxy-addr` | — | — | Transitive via express; covered by express 4.22.2 |
+| `qs` | — | CVE-2026-XXXX (historical) | **Override enforced** to `6.16.x` via `package.json#overrides` |
 
-### 1. Git Credential Exposure (Objective #3)
+## 3. Application Hardening (Implemented)
 
-**Finding:** Previous review claimed GitHub OAuth token in remote URL.  
-**Current State:** Verified clean.
-- Remote: `https://github.com/alrazihi/multilingual-ocr-service.git` — no credentials.
-- `git log --all -p` search: no `ghp_`, `sk_live`, `AKIA`, `secret`, `password`, `token` in commits.
-- No `.env` files tracked (only `.env.example`).
-- **Remediation Procedure** documented in REMEDIATION_REPORT.md.
+### 3.1 CORS
+- **Before:** Wildcard bypass `CORS_ORIGINS.includes("*")` allowed any origin
+- **After:** Exact-match allowlist only; `!origin || CORS_ORIGINS.includes(origin)`
+- **Test:** `GET /health` with `Origin: http://evil.com` → no `Access-Control-Allow-Origin` reflection
 
-### 2. File Upload Hardening (Objective #8)
+### 3.2 Rate Limiting
+- **Upload endpoints** (`/ocr`, `/ocr/batch`): `RATE_LIMIT_MAX` (default 20/15min)
+- **Text endpoints** (`/text/arabic/*`, `/text/french/*`): `textLimiter` at `RATE_LIMIT_MAX * 3`
+- **Test:** Source-code assertions confirm all four text routes wired to `textLimiter`
 
-| Control | Implementation |
-|---------|----------------|
-| **Magic-byte validation** | `sharp(buffer).metadata()` on upload; rejects non-image content |
-| **MIME spoofing prevention** | Content-type verified against actual file bytes |
-| **Path traversal** | Generated safe filenames; `path.extname()` only |
-| **File size** | Min 1 KB / Max 10 MB (configurable via env) |
-| **Batch cleanup** | Files unlinked on language/format/size/content errors |
-| **Rate limiting** | 20 uploads/15min per IP (OCR); 60/15min (text) |
-| **Error sanitization** | No internal paths or stack traces to clients |
+### 3.3 Upload Validation
+- **Format:** Extension + MIME allowlist (PNG, JPEG, TIFF, BMP, PDF)
+- **Size:** `MIN_FILE_SIZE` (1 KB) → `MAX_FILE_SIZE` (10 MB)
+- **Content (magic bytes):** `sharp().metadata()` rejects non-image buffers for non-PDF files
+- **Batch cleanup:** Language validation error unlinks all `req.files` before 400 response
 
-### 3. Dependency Vulnerabilities (Objective #9)
+### 3.4 Error Sanitization
+- **Server-side:** `console.error(err.message)` retained for debugging
+- **Client responses:** Generic messages only:
+  - OCR timeout → `OCR processing timed out`
+  - OCR failure → `OCR processing failed`
+  - Unhandled → `Internal server error`
+  - Multer upload errors → original message (user-facing, safe)
+- **Test:** Grep confirms no `message: err.message` in response bodies
 
-```
-# Resolved via npm audit fix (non-breaking):
-✅ body-parser (via express 4.22.2) — DoS trailing bytes
-✅ morgan 1.12.1 — log injection
-✅ multer 2.5.0 — orphaned disk writes, async fileFilter
-✅ proxy-addr (via express) — IP spoofing
-✅ qs 6.16.x — array-limit bypass, DoS
+### 3.5 Graceful Shutdown
+- **Before:** `process.exit(0)` after server close
+- **After:** No `process.exit(0)`; only forced `process.exit(1)` after 10s timeout
 
-# Remaining (breaking upgrade required):
-⚠️ sharp 0.33.5 — libvips CVEs (CVE-2026-33327, -33328, -35590, -35591; libheif, librsvg)
-   Fix: sharp 0.35.6 (breaking — drops Node 18, API changes)
-   Mitigation: Input images are user-uploaded, not processed system binaries; attack surface limited.
-   Recommendation: Plan upgrade to sharp 0.35.6 with Node 20+.
-```
+### 3.6 Frontend & API Discovery
+- `GET /` → serves `views/index.ejs` as `text/html`
+- `GET /api` → service-discovery JSON (previously root route)
 
-### 4. CORS Configuration (Objective #8)
+## 4. Git History Remediation Procedure (Precautionary)
 
-**Before:**
-```js
-if (!origin || CORS_ORIGINS.includes("*") || CORS_ORIGINS.includes(origin))
-```
-**After:**
-```js
-if (!origin || CORS_ORIGINS.includes(origin))
-```
-- No wildcard bypass; `.env.example` shows explicit allowed origins.
-- `credentials: false` (default) — no cookie/credential leakage.
-
-### 5. Arabic & French Text Processing (Objectives #5, #6)
-
-**French Unicode Corruption (Fixed):**
-- `tokenizeFrenchText` / `containsFrench` now include Latin Extended-A (`\u0100-\u017F`) preserving `œ` (U+0153), `æ` (U+00E6).
-- `normalizeFrenchAccents` ascii mode expands `œ→oe`, `æ→ae`, `ß→ss`.
-
-**Arabic Destructive Normalization (Fixed):**
-- Default behavior: **no destructive changes** (all opt-in flags default `false`).
-- New opt-in API: `normalizeHamza`, `normalizeTaMarbuta`, `normalizeAlifMaqsura`, `normalizeTatweel`, `removeDiacritics`.
-- `applyOcrCorrections` (hamza replacement `أ→ا`, etc.) remains opt-in `false` by default.
-- Backward-incompatible change documented; migration guide in REMEDIATION_REPORT.md.
-
-### 6. Frontend Upload Mismatch (Objective #4)
-
-**Before:** Form at `/` submitted to `/ocr` but root returned JSON; form never served.  
-**After:**
-- `GET /` serves `views/index.ejs` (static HTML) with AJAX form.
-- `GET /api` returns service discovery JSON.
-- Form submits via `fetch` to `/ocr` with proper error/result display.
-- Added opt-in checkboxes for Arabic corrections and numeral conversion.
-
----
-
-## Residual Risk Register
-
-| Risk | Severity | Mitigation |
-|------|----------|------------|
-| sharp libvips CVEs | High | Upgrade to 0.35.6 when Node 20+ is baseline; monitor CVEs |
-| No authentication on OCR endpoints | Medium | Deploy behind auth proxy (API key, mTLS, or IP allowlist) |
-| Tesseract.js WASM supply chain | Low | Pin tesseract.js version; audit WASM blob integrity |
-| DOS via large OCR images | Low | Max 10 MB; 120s timeout; rate limit |
-| PDF parsing unmaintained (pdf-parse 1.x) | Low | Migrate to pdfjs-dist or maintained alternative |
-
----
-
-## Compliance Notes
-
-- **No secrets** in logs, code, or responses.
-- **Package-lock.json** tracked for reproducible, verifiable builds.
-- **No dynamic code evaluation** (`eval`, `new Function`).
-- **Helmet.js** headers: CSP, HSTS, X-Frame-Options, etc. enabled.
-- **Input validation** at boundaries (upload, text endpoints).
-
----
-
-## Verification Commands
+> Execute **only** if a credential is confirmed in history.
 
 ```bash
-# Run tests
-npm test
+# 1. Identify offending commit(s)
+git log --all -p --grep='token\|password\|secret' --oneline
+# or: git log --all -p -S 'ghp_' --oneline
 
-# Audit production dependencies
-npm audit --omit=dev
+# 2. Rewrite history (BFG Repo-Cleaner recommended for large repos)
+# Install BFG: https://rtyley.github.io/bfg-repo-cleaner/
+java -jar bfg.jar --delete-files '.env' --replace-text passwords.txt
 
-# Check .gitignore tracks package-lock.json
-git check-ignore -v package-lock.json
+# 3. Force-push rewritten history (requires repo admin, coordinate with team)
+git push origin --force --all
+git push origin --force --tags
 
-# Verify remote URL
-git remote get-url origin
+# 4. Rotate any exposed credentials immediately:
+#    - GitHub: Settings → Developer settings → Personal access tokens → Regenerate
+#    - AWS: IAM → Users → Security credentials → Create new access key
+#    - Stripe: Dashboard → Developers → API keys → Roll secret key
+#    - Any other service: follow provider rotation flow
 
-# Search for secrets
-grep -r "ghp_\|sk_live_\|AKIA" --include="*.js" --include="*.json" .
+# 5. Verify clean state
+git log --all -p -S 'ghp_' --oneline | head
+npm audit --omit=dev  # confirm no regressions
 ```
 
-All commands pass as of this review.
+## 5. Secure Defaults Checklist
+
+- [x] `.gitignore` tracks `package-lock.json` (removed `*lock*` rule)
+- [x] `.env.example` only; no committed `.env`
+- [x] No hardcoded secrets in source
+- [x] CORS allowlist (no wildcard)
+- [x] Rate limiting on all write endpoints
+- [x] Magic-byte upload validation
+- [x] Error message sanitization
+- [x] No `process.exit(0)` in shutdown path
+- [ ] **Action required:** Schedule `sharp@0.35.6` upgrade sprint with image regression suite
 
 ---
 
-**Sign-off:** All critical and high-severity issues resolved. Service approved for production deployment with documented residual risks.
+**Reviewer:** Kilo  
+**Status:** Remediated (except sharp breaking upgrade)

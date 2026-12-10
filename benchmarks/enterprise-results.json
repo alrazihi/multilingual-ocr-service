@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-12-10T16:32:03.449Z",
+  "node": "v24.14.0",
+  "platform": "win32",
+  "single": {
+    "name": "single-instance c=4",
+    "count": 50,
+    "succeeded": 50,
+    "failed": 0,
+    "totalMs": 1428,
+    "avgMs": 1426,
+    "p50Ms": 1425,
+    "p95Ms": 1426,
+    "p99Ms": 1427,
+    "maxMs": 1427,
+    "throughputPerSec": 35.01,
+    "dlqSize": 0
+  },
+  "retryDlq": {
+    "name": "retry-dlq",
+    "backoffDelaysMs": [
+      50,
+      100,
+      200,
+      400
+    ],
+    "jobsSubmitted": 10,
+    "failed": 10,
+    "dlqSize": 10
+  },
+  "cluster": {
+    "name": "cluster x3",
+    "count": 90,
+    "succeeded": 90,
+    "failed": 0,
+    "totalMs": 862,
+    "avgMs": 859,
+    "p50Ms": 858,
+    "p95Ms": 859,
+    "p99Ms": 861,
+    "maxMs": 861,
+    "throughputPerSec": 104.41,
+    "healthyInstances": 3,
+    "totalInstances": 3
+  }
+}

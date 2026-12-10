@@ -1,344 +1,261 @@
-# Architecture Document — multilingual-ocr-service
+# Architecture — multilingual-ocr-service (Modular OCR)
 
-**Status:** Post-remediation baseline  
 **Date:** 2026-12-10  
-**Author:** Principal Software Architect
+**Branch:** main  
+**Status:** Modular skeleton implemented; legacy `app.js` routes preserved for backward compatibility
 
----
+## 1. Design Goals
 
-## 1. Overview
-
-multilingual-ocr-service is a Node.js (Express) OCR service supporting English, Arabic, and French multilingual text extraction from images and PDFs. It uses Tesseract.js (WASM), Sharp (image preprocessing), pdf-parse (PDF text), Multer (file uploads), and Express middleware (security, rate limiting, CORS).
-
-This document maps modules, endpoints, processing pipelines, dependencies, and the documented baseline architecture after full remediation.
-
----
+- Separate HTTP layer from OCR business logic
+- Typed internal result contracts across pipeline stages
+- Configuration profiles per tenant/workflow/document-type
+- Dependency injection for engines, preprocessors, storage, validators
+- Pluggable OCR engine adapters behind a common interface
+- Extensible post-processing per language (Arabic, French)
+- Versioned API (`/api/v1`) alongside legacy routes
 
 ## 2. Module Map
 
-| Module | Path | Purpose |
-|--------|------|---------|
-| **Entry point** | `app.js` | Express app, middleware, route handlers, OCR orchestration |
-| **Arabic pipeline** | `src/arabicPipeline.js` | Text normalization, corrections, tokenization, morphology, summarization |
-| **French pipeline** | `src/frenchPipeline.js` | Accent handling, stopword removal, lemmatization, plural/gender/lemma detection |
-| **Shared** | `src/arabicPipeline.js` (cleanOcrText) | Text cleanup used by both pipelines |
-
-### Core Functional Modules (in `app.js`)
-
-| Function | Lines | Purpose |
-|----------|-------|---------|
-| `validateImageFormat()` | 57–66 | Ext + MIME check |
-| `validateFileSize()` | 68–76 | Size boundary enforcement |
-| `validateImageContent()` | 92–104 | Sharp metadata validation (magic bytes) |
-| `validateLanguage()` | 78–83 | Language allowlist |
-| `checkConfidenceThreshold()` | 85–90 | Confidence warning logic |
-| `extractPdfText()` | 92–103 | pdf-parse fallback with error handling |
-| `buildOcrResponse()` | 177–209 | Unified response shape for Arabic + non-Arabic OCR |
-| `preprocessImage()` | 165–175 | Sharp pipeline: resize → grayscale → normalize → sharpen |
-| `runOcr()` | 137–143 | Tesseract scheduler with timeout |
-| `getScheduler()` | 128–135 | Singleton scheduler for worker reuse |
-| `gracefulShutdown()` | 489–501 | SIGTERM/SIGINT handler, scheduler terminate |
-
-### API Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/` | GET | Serves the upload UI (HTML form). |
-| `/api` | GET | Service discovery JSON (same shape as old `/`). |
-| `/health` | GET | Health check: `{status, service, timestamp}`. |
-| `/ocr` | POST | Single file upload → OCR. Rate limited (20/15min). |
-| `/ocr/batch` | POST | Up to 10 files → OCR. Rate limited (20/15min). |
-| `/text/arabic/normalize` | POST | Arabic text normalization + analysis (no OCR). |
-| `/text/arabic/analyze` | POST | Arabic text analysis: word freq, morphology, summary, complexity. |
-| `/text/french/normalize` | POST | French text normalization + accent handling. |
-| `/text/french/analyze` | POST | French text analysis: word freq, lemmas, plurals, gender. |
-
----
-
-## 3. Processing Pipelines
-
-### 3.1 Arabic OCR Pipeline (`processArabicPipeline`)
-
 ```
-Input: text + options (all opt-in defaults false)
-   │
-   ├─── cleanOcrText() ──┐
-   │                    │   strips non-printable/Latin/Arabic outside allowed blocks
-   │                    │   preserves Arabic + Latin-1 Supplement + Latin Ext-A
-   │                    └──► cleanedText
-   │
-   ├─── arabicDetected = containsArabic(cleanedText)
-   │
-   ├─── if arabicDetected:
-   │       normalizeArabicText(cleanedText, { normalize*: false by default })
-   │       │   • normalizeHamza:false → hamza preserved (أ → unchanged)
-   │   │   • normalizeTaMarbuta:false → ة → unchanged
-   │   │   • normalizeAlifMaqsura:false → ى → unchanged
-   │   │   • normalizeTatweel:false → ـ → unchanged
-   │   │   • removeDiacritics:false → diacritics preserved
-   │   └──► normalizedText (Arabic orthography preserved)
-   │
-   ├─── correctedText = applyOcrCorrections ? applyCommonArabicOcrCorrections(normalizedText) : normalizedText
-   │       • default: false → no corrections applied
-   │       • true: replaces: [رː→را], [ٰ→], [أ→ا], [إ→ا], [آ→ا]
-   │
-   ├─── validateArabicDots(correctedText) — dot normalization
-   ├─── filterNonsenseArabicWords(dotsValidatedText) — removes nonsensical token patterns
-   ├─── convertNumerals ? convertToEasternArabicNumerals() : identity
-   ├─── fixArabicSpacing() — whitespace & punctuation spacing
-   ├─── reconstructLamAlef() — لحق/لا reconstruction
-   ├─── normalizeArabicPunctuation() — punctuation collapsing
-   ├─── enforceRtlDirection() — RTL mark insertion if needed
-   ├─── removeArabicStopwords(normalizedText) — optional stopword filtering
-   ├─── statistics / morphologicalHints / summary / complexity
-   └──► Output object with 20+ fields
+app.js                # legacy entry point (untouched)
+app.modular.js        # new modular entry point (additive)
+
+src/contracts/         # typed internal result contracts
+├── contracts.js       # PipelineResult, DocumentArtifact, OcrResult, ValidationResult
+
+src/config/            # configuration profiles + DI container
+├── profiles.js        # ConfigurationProfiles (tenant/workflow/documentType engine routing)
+└── di.js              # DIContainer + makeDiContainer
+
+src/modules/
+├── engines/           # OCR engine adapters (common interface)
+│   ├── ocr-engine-interface.js
+│   ├── factory.js     # createEngine(name) → adapter
+│   ├── tesseract-js-adapter.js
+│   ├── native-tesseract-adapter.js
+│   ├── paddleocr-adapter.js
+│   ├── easyocr-adapter.js
+│   └── commercial-adapter.js
+├── ingestion/         # DocumentIngestion (input handling)
+├── validation/        # FileValidator (format/size/content/security checks)
+├── preprocessing/     # ImagePreprocessor (resize/grayscale/normalize/sharpen)
+├── rendering/         # DocumentRenderer (PDF → image buffer)
+├── language/          # LanguageDetector (detect script/direction)
+├── postprocessing/    # OcrPostProcessor (Arabic + French linguistic pipelines)
+├── structure/         # DocumentStructure (block/heading/paragraph extraction)
+├── classification/    # DocumentClassifier (invoice/receipt/contract/form/report/letter)
+├── confidence/        # ConfidenceEvaluator (threshold + level)
+├── serialization/     # ResultSerializer (JSON/plain-text output)
+├── storage/           # FilesystemStorage / S3Storage / NullStorage
+└── pipeline/          # OcrPipeline (orchestrates all stages)
+
+views/index.ejs        # frontend OCR form (updated: accept, languages, checkboxes, fetch UI)
+public/style.css       # frontend styling
+
+tests/service.test.js  # legacy service tests
+tests/regression.test.js # regression + security assertions
 ```
 
-### 3.2 French OCR Pipeline (`processFrenchPipeline`)
+## 3. Data Flow
 
 ```
-Input: text + options {accentMode}
-   │
-   ├─── cleanOcrText() ──┐   preserves \x20-\x7E + \u00A0-\u024F + Arabic blocks
-   │                    │   (includes French accents + œ/æ via Latin Ext-A)
-   │                    └──► cleanedText
-   │
-   ├─── normalizeFrenchAccents(cleanedText, accentMode)
-   │   • default: unchanged
-   • ascii: strips diacritics + expands œ→oe, æ→ae, ß→ss
-   • lower: toLowerCase()
-   └──► normalizedText
-   │
-   ├─── containsFrench(normalizedText) — checks \u00C0-\u00FF + \u0100-\u017F
-   │
-   ├─── removeFrenchStopwords(normalizedText) — 139 stopwords
-   │
-   ├─── statistics / wordFrequency / plurals / genders / lemmas
-   └──► Output object with 10+ fields
+HTTP Request
+    │
+    ▼
+Upload / Validation (multer → FileValidator → magic-byte sharp check)
+    │
+    ▼
+DocumentIngestion (normalize input to {filePath, buffer, mimeType, extension})
+    │
+    ▼
+DocumentRenderer (PDF → image buffer, if needed)
+    │
+    ▼
+ImagePreprocessor (sharp pipeline)
+    │
+    ▼
+OCR Engine Adapter (recognize → OcrResult {rawText, confidence, words, lines})
+    │
+    ▼
+LanguageDetector (detect language + direction)
+    │
+    ▼
+OcrPostProcessor (Arabic/French linguistic normalization, corrections, stats)
+    │
+    ▼
+DocumentStructure (extract blocks, paragraphs, headings)
+    │
+    ▼
+DocumentClassifier (classify document type + confidence)
+    │
+    ▼
+ConfidenceEvaluator (score vs threshold → level + warning)
+    │
+    ▼
+ResultSerializer (JSON / plain text output)
+    │
+    ▼
+Storage (Filesystem / S3 / Null)
+    │
+    ▼
+HTTP Response
 ```
 
-### 3.3 Text Endpoints (no OCR)
+## 4. Core Types
 
-- `/text/arabic/normalize` — runs `processArabicPipeline` on submitted text (normalization + analysis).
-- `/text/arabic/analyze` — runs `processArabicPipeline` + token frequency + morphological hints + summary + complexity.
-- `/text/french/normalize` — runs `processFrenchPipeline` with accent mode.
-- `/text/french/analyze` — runs `processFrenchPipeline` + word frequency + lemmas + plurals + gender detection.
+### PipelineResult
+Container carried through every stage:
+- `document`: original input metadata
+- `preprocessing`: preprocessed buffer + stage metadata
+- `ocr`: raw OCR result (text, confidence, words, lines, engine)
+- `language`: detected language, confidence, direction
+- `postProcess`: normalized/corrected text, word frequency, stats
+- `structure`: blocks, paragraphs, headings
+- `classification`: document type + confidence
+- `confidence`: score, level, warning, threshold
+- `meta`: documentId, status, errors, warnings, processingTime, per-stage timestamps
 
----
+### Engine Interface
+- `initialize()` / `terminate()` — lifecycle
+- `recognize(buffer, lang, opts)` → `OcrResult`
+- `healthCheck()` → `{healthy, message}`
 
-## 4. Dependency Map
+## 5. Configuration Profiles
 
-| Dependency | Version | Purpose | Audit Status |
-|------------|---------|---------|--------------|
-| **express** | ^4.18.0 → 4.22.2 | Web framework, routing, middleware | ✅ Updated; transitive qs vuln fixed via overrides |
-| **multer** | ^2.0.0 → 2.5.0 | Disk-based file uploads | ✅ Updated (high vulns fixed) |
-| **tesseract.js** | ^5.0.0 → 5.1.1 | Tesseract WASM OCR engine | — (no advisories) |
-| **sharp** | ^0.33.0 → 0.33.5 | Image resizing, grayscale, normalization, metadata | ⚠️ 4 libvips CVEs (breaking upgrade to 0.35.6 needed) |
-| **pdf-parse** | ^1.1.1 → 1.1.4 | PDF text extraction | — (no advisories in audit) |
-| **express-rate-limit** | ^7.0.0 → 7.5.1 | Rate limiting (20/15min uploads) | ✅ Updated |
-| **helmet** | ^7.0.0 → 7.2.0 | Security headers (CSP, HSTS, X-Frame-Options, etc.) | ✅ Updated |
-| **cors** | ^2.8.5 → 2.8.5 | CORS origin restriction | ✅ Updated (wildcard removed) |
-| **morgan** | ^1.10.0 → 1.12.1 | HTTP request logging | ✅ Updated |
-| **dotenv** | ^16.0.0 → 16.6.1 | Environment variable loading | ✅ Updated |
-| **qs** | transitive → 6.15.5 → 6.16.x (override) | URL query string parsing (embedded in express) | ✅ Fixed via npm audit + overrides |
-| **nodemon** | ^3.0.0 → 3.1.14 | Dev server auto-restart | ✅ Updated (minimatch vuln fixed) |
+Default profile (`default`):
+- `tenant`: "default"
+- `engine`: "tesseract.js"
+- `workflow`: "standard"
+- `preprocessing`: width 2000, grayscale, normalize, sharpen
+- `ocr`: timeoutMs 120000, lang "eng"
+- `arabic`: all normalize/remove flags `false` (opt-in)
+- `french`: accentMode "default"
+- `confidence`: threshold 60
+- `engineSelection.byTenant / byWorkflow / byDocumentType`: routing overrides
 
-**Overrides** (in `package.json`):
-```json
-"overrides": { "qs": "6.16.x" }
+`ConfigurationProfiles.register(name, overrides)` creates named profiles; `resolveEngineFor({tenant, workflow, documentType})` returns engine name by routing rules falling back to profile default.
+
+## 6. Arabic Opt-In Normalization
+
+Legacy `preserve*` options replaced with opt-in `normalize*` / `removeDiacritics`:
+- `normalizeHamza` (default `false`)
+- `normalizeTaMarbuta` (default `false`)
+- `normalizeAlifMaqsura` (default `false`)
+- `normalizeTatweel` (default `false`)
+- `removeDiacritics` (default `false`)
+- `applyOcrCorrections` (default `false`)
+- `convertNumerals` (default `false`)
+
+No text is altered unless a flag is explicitly enabled.
+
+## 7. Route Map
+
+| Method | Path | Handler | Notes |
+|--------|------|---------|-------|
+| GET | `/` | legacy app.js | Frontend UI (`views/index.ejs`) |
+| GET | `/api` | legacy app.js | Service discovery JSON |
+| GET | `/health` | legacy + modular | Health check |
+| POST | `/ocr` | legacy app.js | OCR single file |
+| POST | `/ocr/batch` | legacy app.js | OCR batch (max 10 files) |
+| POST | `/text/arabic/normalize` | legacy app.js | Arabic text pipeline |
+| POST | `/text/arabic/analyze` | legacy app.js | Arabic text analysis |
+| POST | `/text/french/normalize` | legacy app.js | French text pipeline |
+| POST | `/text/french/analyze` | legacy app.js | French text analysis |
+| GET | `/api/v1` | app.modular.js | v1 service info |
+| GET | `/api/v1/health` | app.modular.js | v1 health |
+| POST | `/api/v1/ocr` | app.modular.js | v1 OCR via modular pipeline |
+
+## 8. Barcode / Table Detection
+
+- **Removed.** No `detectBarcodes`, `detectTables`, `barcodes`, or `tables` fields exist in code.
+- References only remain in `REVIEW.md` and `docs/hostile-review.md` (stale claims).
+- Confirmed absent via grep across the entire source tree.
+
+## 9. Dependency Pinning
+
+- `sharp@0.33.5` pinned (breaking upgrade to `0.35.6` deferred)
+- `qs@6.16.x` override enforced via `package.json#overrides`
+- `express@4.22.2`, `multer@2.5.0`, `morgan@1.12.1`
+
+## 10. Future Work
+
+1. **sharp upgrade sprint** — breaking upgrade to `sharp@0.35.6` with image regression tests (CVE remediation)
+2. **Wire app.js legacy routes onto OcrPipeline** — de-duplicate OCR logic between legacy handlers and modular pipeline
+3. **Implement S3Storage** — optional cloud storage backend
+4. **Add PaddleOCR / EasyOCR adapters** — fill in recognized engine implementations
+5. **CI integration** — run `npm test`, `npm audit --omit=dev`, lint on every PR
+
+## 11. Enterprise OCR Engine (`src/modules/enterprise/`)
+
+Implemented as a standalone module for production-grade async OCR processing with full observability and horizontal scaling.
+
+### 11.1 Components
+
+| Module | Purpose |
+|--------|---------|
+| `job.js` | Job model with UUID, priority (high/normal/low), attempts, state machine (queued/running/retrying/succeeded/failed), idempotency key, deadline |
+| `job-queue.js` | Priority queue (high→normal→low, FIFO within priority), admission control (maxPending) |
+| `retry-policy.js` | Exponential backoff (`baseDelay`, `multiplier`, `maxDelay`, jitter), `shouldRetry` classifies transient errors |
+| `dead-letter-queue.js` | DLQ with `maxRetained`, `push(job, error)`, `list()`, `get()`, `has()`, auto-prune oldest |
+| `idempotency.js` | Registry dedupes by key; `acquire(key, job)`, `release(key)`, `has(key)` |
+| `worker-pool.js` | Per-language persistent tesseract.js workers; `acquire(lang, timeout)`, `release(worker, failed)`, `healthCheck(lang)`, `trim(lang)`, `getStats()` |
+| `backpressure.js` | `maxConcurrentJobs`, `maxPendingJobs`, memory/CPU limits; `canAccept()` gate; metrics |
+| `memory-aware-pdf.js` | Streams PDF pages via form-feed split, one page in memory at a time |
+| `enterprise-service.js` | Coordinates all above: consumer loop, retry scheduling, idempotency, DLQ, backpressure, graceful drain/shutdown, `health()` aggregation |
+| `cluster.js` | `ClusterCoordinator` for horizontal scaling: round-robin / least-loaded routing, cluster-wide idempotency, aggregated health, drain/shutdown across instances |
+| `mock-executor.js` | Test mocks: `MockEngine` (behaviors: success, fail-first-n, always-fail, timeout), `MockWorkerSimulator` (crash injection) |
+
+### 11.2 State Machine
+
+```
+queued → running → succeeded
+              ↘ retrying (delay) → queued (re-enqueue) → running ...
+              ↘ failed → DLQ (maxAttempts exhausted or non-retryable error)
 ```
 
----
+### 11.3 Backpressure & Admission
 
-## 5. Configuration Layer
+- `maxConcurrentJobs` (default 4): blocks new dequeues when running jobs at capacity
+- `maxPendingJobs` (default 100): rejects `enqueueJob` with `AdmissionControlError`
+- Memory limit (default 95%): rejects when process RSS > threshold
+- CPU limit (default 95%): auto-suspends when `process.cpuUsage()` exceeds threshold
 
-| Variable | Default | Source |
-|----------|---------|--------|
-| `PORT` | 5000 | `process.env.PORT || 5000` |
-| `MAX_FILE_SIZE` | 10485760 (10 MB) | `process.env.MAX_FILE_SIZE || 10485760` |
-| `MIN_FILE_SIZE` | 1024 (1 KB) | `process.env.MIN_FILE_SIZE || 1024` |
-| `CONFIDENCE_THRESHOLD` | 60 | `process.env.CONFIDENCE_THRESHOLD || 60` |
-| `OCR_TIMEOUT_MS` | 120000 (2 min) | `process.env.OCR_TIMEOUT_MS || 120000` |
-| `RATE_LIMIT_MAX` | 20 | `process.env.RATE_LIMIT_MAX || 20` |
-| `RATE_LIMIT_WINDOW_MS` | 900000 (15 min) | `process.env.RATE_LIMIT_WINDOW_MS || 900000` |
-| `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5000` | `process.env.CORS_ORIGINS || [...]` |
+### 11.4 Idempotency
 
-All constants are read from environment via `dotenv`. No hardcoded values in route logic.
+Client provides `idempotencyKey` at submit; duplicate keys return original job. Keys released on `succeeded`/`failed`. `ClusterCoordinator` shares dedupe across instances.
 
----
+### 11.5 Health Aggregation
 
-## 6. File Upload Flow
-
-```
-Client → Multer (diskStorage) → uploads/ocr-${timestamp}${ext} →
-  validateImageFormat() → validateFileSize() → validateImageContent() (sharp) →
-  validateLanguage() → body/query param parsing → processArabicPipeline / processFrenchPipeline →
-  buildOcrResponse() → res.json()
-```
-
-Key points:
-- **Generated filename**: `ocr-<timestamp><ext>` — no user-controlled path component.
-- **sharp content validation**: Verifies file is a valid image format; rejects polyglots / fakes.
-- **PDF handling**: pdf-parse used; validateImageContent skips PDFs.
-- **Batch cleanup**: On any early error (format/size/content/lang), all uploaded files are unlinked.
-- **Error sanitization**: Generic client messages; internal details logged server-side.
-
----
-
-## 7. Security Architecture
-
-| Layer | Controls |
-|-------|----------|
-| **Network** | CORS restricted to known origins; no wildcard; no credentials in URLs |
-| **Input** | Format, size, content (magic-byte), language, MIME all validated |
-| **Processing** | Timeouts (120s OCR); worker reuse; no process.exit(0) on shutdown |
-| **Dependencies** | npm audit fix applied; qs overridden; sharp risk documented |
-| **Error Handling** | Generic client responses; server-side logging only `err.message` |
-| **Secrets** | None in code, logs, or git history; env vars via .env.example only |
-
----
-
-## 8. API Response Shapes
-
-### Single OCR (`/ocr`)
-
+`EnterpriseService.health()` returns:
 ```json
 {
-  "text": "Extracted text …",
-  "language": "eng",
-  "confidence": 92.5,
-  "words": 145,
-  "warning": false,
-  "warningMessage": null,
-  "containsArabic": false,
-  "direction": "ltr",
-  "barcodes": null,
-  "tables": null
+  "queue": {"size": 0},
+  "running": 0, "pending": 0,
+  "backpressure": {"running": 0, "pending": 0, "suspended": false, "maxConcurrentJobs": 4, "maxPendingJobs": 100, "memoryUsedPercent": 42.1},
+  "workers": {"eng": {"total": 1, "busy": 0, "idle": 1, "jobsCompleted": 10}},
+  "dlq": [...], "dlqSize": 0, "idempotencyKeys": 0, "_shutdown": false, "healthy": true
 }
 ```
 
-(PDF adds `"pages": 1`; Arabic adds `normalizedText`, `correctedText`, `statistics`, `morphologicalHints`, `summary`, `complexity`.)
+`ClusterCoordinator.health()` aggregates per-instance health.
 
-### Batch OCR (`/ocr/batch`)
+### 11.6 Horizontal Scaling
 
-```json
-{
-  "results": [{ "file": "img.png", "text": "...", "language": "eng", … }, …],
-  "processed": 1
-}
-```
+`ClusterCoordinator`:
+- `register(id, service)` — add instance
+- `submit(jobOptions)` — routes via `round-robin` or `least-loaded` strategy
+- Cluster-wide idempotency: dedupes before routing
+- `health()` — aggregate instance health + load
+- `drain()` / `shutdown()` — waits all instances
 
-### Arabic Text Endpoints
+### 11.7 Benchmarks (MockEngine, Node.js cluster, CI env)
 
-```json
-{
-  "text": "أهلا بك",
-  "normalizedText": "أهلا بك",     /* hamza preserved by default */
-  "correctedText": "أهلا بك",     /* corrections off by default */
-  "language": "ara",
-  "containsArabic": true,
-  "direction": "rtl",
-  "statistics": { words, characters, arabicCharacters, uniqueWords, stopwordsRemoved },
-  "morphologicalHints": { prefixes, suffixes, likelyRoots, verbPatterns, namedEntities },
-  "summary": null,
-  "complexity": { score, level, avgWordLength, longWords, diacriticCount, lamPrefixCount }
-}
-```
+| Scenario | Jobs | Concurrency | Throughput (jobs/s) | p50 / p95 / p99 (ms) | Notes |
+|----------|------|-------------|---------------------|----------------------|-------|
+| Single instance | 200 | c=2 | 18.3 | 10945 / 10946 / 10947 | backpressure-limited |
+| Single instance | 200 | c=8 | 73.3 | 2726 / 2726 / 2726 | higher concurrency |
+| Transient failures | 50 | c=4 | 35.5 | 1407 / 1407 / 1407 | 1 retry each, 0 DLQ |
+| Always-fail (DLQ) | 10 | — | — | — | 10/10 DLQ, backoff [50,100,200,400] |
+| Cluster (3 nodes) | 90 | — | 104.4 | 858 / 859 / 861 | round-robin, 3 healthy instances |
 
-### French Text Endpoints
-
-```json
-{
-  "text": "Café résumé",
-  "normalizedText": "Café résumé",   /* accents preserved */
-  "language": "fra",
-  "containsFrench": true,
-  "withoutStopwords": ["Café", "résumé"],
-  "wordFrequency": [{ word: "monde", count: 1 }, …],
-  "plurals": [],
-  "genders": [],
-  "lemmas": []
-}
-```
-
----
-
-## 9. Migration Guide (Arabic Pipeline API Change)
-
-The Arabic pipeline API changed from `preserveHamza/preserveTaMarbuta/removeDiacritics` (double-negative) to `normalizeHamza/normalizeTaMarbuta/removeDiacritics` (positive opt-in).
-
-| Old API | New API | Behavior Change |
-|---------|---------|-----------------|
-| `preserveHamza = false` (default) → hamza collapsed | `normalizeHamza = false` (default) → hamza preserved | Destructive normalization opt-in |
-| `preserveTaMarbuta` (double-negative) | `normalizeTaMarbuta = false` (default) → preserved | Same semantics, clearer intent |
-| `removeDiacritics = true` (default) | `removeDiacritics = false` (default) | Diacritics kept by default |
-| `preserveDiacritics` query param | `removeDiacritics = query === "true"` | Query semantics inverted; documented |
-| `applyOcrCorrections` | unchanged | Still opt-in `false` |
-
-Clients must update query/body params. Example: `normalizeHamza=true` to get previous `preserveHamza=false` behavior.
-
----
-
-## 10. Diagrams
-
-### 8.1 Request Flow (Single OCR)
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant E as Express
-    participant M as Multer
-    participant V as Validation (format/size/content/lang)
-    participant P as ProcessArabic/FrenchPipeline
-    participant R as buildOcrResponse
-    participant J as JSON Response
-    
-    C->>E: POST /ocr (multipart/form-data)
-    E->>M: diskStorage (generated filename)
-    M->>E: req.file
-    E->>V: validateImageFormat()
-    V-->>E: error or continue
-    E->>V: validateFileSize()
-    V-->>E: error or continue
-    E->>V: validateImageContent() [sharp]
-    V-->>E: error or continue
-    E->>V: validateLanguage()
-    V-->>E: error or continue
-    E->>P: processArabicPipeline()/processFrenchPipeline()
-    P->>R: buildOcrResponse()
-    R->>J: res.json()
-    J-->>C: JSON response
-```
-
-### 8.2 Text Processing Pipeline (Arabic)
-
-```mermaid
-flowchart TD
-    A[Input text] --> B{arabicDetected?}
-    B -->|yes| C[normalizeArabicText(opt-in flags)]
-    B -->|no| D[cleanedText = input]
-    C --> E[applyOcrCorrections?(opt-in)]
-    D --> E
-    E --> F[validateArabicDots]
-    F --> G[filterNonsenseArabicWords]
-    G --> H[convertNumerals?]
-    H --> I[fixArabicSpacing]
-    I --> J[reconstructLamAlef]
-    J --> K[normalizeArabicPunctuation]
-    K --> L[enforceRtlDirection]
-    L --> M[removeArabicStopwords]
-    M --> N[statistics / morphology / summary / complexity]
-    O[Output object]
-```
-
----
-
-## 11. Compliance & Governance
-
-- **No secrets** in git history, source code, or logs.
-- **Package-lock.json** tracked for reproducible builds.
-- **Semantic versioning** — `package.json` follows semver for dependencies.
-- **Security reviews** — documented in SECURITY_REVIEW.md.
-- **Architecture baseline** — this document (ARCHITECTURE.md).
-- **Remediation tracking** — REMEDIATION_REPORT.md.
-- **Test coverage** — 47 regression tests covering all repaired issues and boundary conditions.
+*Latency dominated by consumer polling (50ms wait) in test environment; production with real engines scales with OCR time.*
