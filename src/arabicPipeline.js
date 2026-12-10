@@ -1,15 +1,23 @@
 function normalizeArabicText(text, options = {}) {
   if (!text) return "";
-  const { preserveHamza = false, preserveTatweel = false, removeDiacritics = true } = options;
+  const {
+    normalizeHamza = false,
+    normalizeTaMarbuta = false,
+    normalizeAlifMaqsura = false,
+    normalizeTatweel = false,
+    removeDiacritics = false,
+  } = options;
   let normalized = text;
-  if (!preserveHamza) {
+  if (normalizeHamza) {
     normalized = normalized.replace(/[أإآٱ]/g, "ا");
   }
-  if (!options.preserveTaMarbuta) {
+  if (normalizeTaMarbuta) {
     normalized = normalized.replace(/ة/g, "ه");
   }
-  normalized = normalized.replace(/ى/g, "ي");
-  if (!preserveTatweel) {
+  if (normalizeAlifMaqsura) {
+    normalized = normalized.replace(/ى/g, "ي");
+  }
+  if (normalizeTatweel) {
     normalized = normalized.replace(/ـ/g, "");
   }
   if (removeDiacritics) {
@@ -62,8 +70,11 @@ function reconstructLamAlef(text) {
 }
 
 const ARABIC_OCR_CORRECTIONS = [
-  [/رٰ/g, "را"],
+  [/رː/g, "را"],
   [/ٰ/g, ""],
+  [/أ/g, "ا"],
+  [/إ/g, "ا"],
+  [/آ/g, "ا"],
 ];
 
 function applyCommonArabicOcrCorrections(text) {
@@ -308,9 +319,11 @@ function summarizeArabicText(text, maxSentences = 3) {
 
 function processArabicPipeline(text, options = {}) {
   const {
-    preserveHamza = false,
-    preserveTaMarbuta = false,
-    removeDiacritics = true,
+    normalizeHamza = false,
+    normalizeTaMarbuta = false,
+    normalizeAlifMaqsura = false,
+    normalizeTatweel = false,
+    removeDiacritics = false,
     convertNumerals = false,
     applyOcrCorrections = false,
   } = options;
@@ -319,7 +332,7 @@ function processArabicPipeline(text, options = {}) {
   const arabicDetected = containsArabic(cleanedText);
   const direction = detectTextDirection(cleanedText);
   const normalizedText = arabicDetected
-    ? normalizeArabicText(cleanedText, { preserveHamza, preserveTaMarbuta, removeDiacritics })
+    ? normalizeArabicText(cleanedText, { normalizeHamza, normalizeTaMarbuta, normalizeAlifMaqsura, normalizeTatweel, removeDiacritics })
     : cleanedText;
   const correctedText = applyOcrCorrections ? applyCommonArabicOcrCorrections(normalizedText) : normalizedText;
   const dotsValidatedText = validateArabicDots(correctedText);

@@ -111,7 +111,7 @@ const FRENCH_STOPWORDS = new Set([
 function tokenizeFrenchText(text) {
   if (!text) return [];
   return text
-    .replace(/[^\x00-\x7FÀ-ÖØ-öø-ÿ\s]/g, "")
+    .replace(/[^\x00-\x7FÀ-ÖØ-öø-ÿ\u0100-\u017F\s]/g, "")
     .split(/\s+/)
     .filter((word) => word.length > 0);
 }
@@ -149,7 +149,7 @@ function getFrenchWordFrequency(text) {
 
 function containsFrench(text) {
   if (!text) return false;
-  const frenchMatches = text.match(/[À-ÖØ-öø-ÿ]/g);
+  const frenchMatches = text.match(/[À-ÖØ-öø-ÿ\u0100-\u017F]/g);
   if (!frenchMatches) return false;
   const totalChars = text.replace(/\s/g, "").length;
   return frenchMatches.length / totalChars > 0.05;
@@ -237,7 +237,14 @@ function normalizeFrenchAccents(text, mode = "default") {
   if (!text) return "";
   let normalized = text;
   if (mode === "ascii") {
-    normalized = normalized.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    normalized = normalized
+      .replace(/œ/g, "oe")
+      .replace(/Œ/g, "OE")
+      .replace(/æ/g, "ae")
+      .replace(/Æ/g, "AE")
+      .replace(/ß/g, "ss")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
   } else if (mode === "lower") {
     normalized = normalized.toLowerCase();
   }

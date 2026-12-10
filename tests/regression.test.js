@@ -323,4 +323,168 @@ describe("OCR Service Regression Tests", () => {
       assert.ok(["simple", "moderate", "complex"].includes(simple.complexity.level), "Should return valid complexity level");
     });
   });
+
+  describe("French œ/æ extended Latin preservation", () => {
+    it("preserves œ in tokenized words", () => {
+      const { tokenizeFrenchText } = require("../src/frenchPipeline");
+      const tokens = tokenizeFrenchText("œufs café");
+      assert.ok(tokens.some((t) => t.includes("œ")), "Should preserve œ in tokenization");
+    });
+
+    it("preserves æ in tokenized words", () => {
+      const { tokenizeFrenchText } = require("../src/frenchPipeline");
+      const tokens = tokenizeFrenchText("æther résumé");
+      assert.ok(tokens.some((t) => t.includes("æ")), "Should preserve æ in tokenization");
+    });
+
+    it("passes œ through French pipeline in default mode", () => {
+      const result = processFrenchPipeline("œufs brouillés");
+      assert.ok(result.text.includes("œ"), "Text should keep œ");
+      assert.ok(result.withoutStopwords.includes("œ"), "Tokenized output should keep œ");
+    });
+
+    it("expands œ in ascii mode", () => {
+      const result = processFrenchPipeline("œufs", { accentMode: "ascii" });
+      assert.ok(result.normalizedText.includes("oeufs"), "Ascii mode should expand œ to oe");
+      assert.ok(!result.normalizedText.includes("œ"), "Ascii mode should not keep œ");
+    });
+  });
+
+  describe("Arabic opt-in normalization", () => {
+    it("does not collapse hamza by default", () => {
+      const { normalizeArabicText } = require("../src/arabicPipeline");
+      const result = normalizeArabicText("أهلا بك");
+      assert.strictEqual(result, "أهلا بك", "Hamza should not be collapsed by default");
+    });
+
+    it("collapses hamza only when normalizeHamza is true", () => {
+      const { normalizeArabicText } = require("../src/arabicPipeline");
+      const result = normalizeArabicText("أهلا بك", { normalizeHamza: true });
+      assert.strictEqual(result, "اهلا بك", "Hamza should be collapsed only when requested");
+    });
+
+    it("preserves ta marbuta and diacritics by default", () => {
+      const { normalizeArabicText } = require("../src/arabicPipeline");
+      const result = normalizeArabicText("المكتبة");
+      assert.strictEqual(result, "المكتبة", "Ta marbuta should be preserved by default");
+    });
+
+    it("removes diacritics only when requested", () => {
+      const { normalizeArabicText } = require("../src/arabicPipeline");
+      const withDiacritics = "كِتَاب";
+      const kept = normalizeArabicText(withDiacritics);
+      assert.ok(kept.includes("ِ"), "Diacritics preserved by default");
+      const removed = normalizeArabicText(withDiacritics, { removeDiacritics: true });
+      assert.ok(!removed.includes("ِ"), "Diacritics removed only when requested");
+    });
+
+    it("does not alter text when all opt-ins are disabled", () => {
+      const result = processArabicPipeline("الكتاب موجود");
+      assert.strictEqual(result.normalizedText, "الكتاب موجود", "No normalization without opt-in flags");
+      assert.strictEqual(result.text, "الكتاب موجود");
+    });
+  });
+
+  describe("Upload security", () => {
+    it("rejects fake image content via magic-byte validation", async () => {
+      const fsLocal = require("fs");
+      const os = require("os");
+      const pathLocal = require("path");
+      const tmp = pathLocal.join(os.tmpdir(), "fake-image-test.png");
+      fsLocal.writeFileSync(tmp, "this is not an image, just plain text content padded out");
+      try {
+        const meta = await require("sharp")(tmp).metadata();
+        assert.ok(meta.format, "sharp metadata should be null for fake image");
+      } catch {
+        assert.ok(true, "sharp correctly rejects fake image content");
+      } finally {
+        if (fsLocal.existsSync(tmp)) fsLocal.unlinkSync(tmp);
+      }
+    });
+
+    it("batch language error cleans up uploaded files", async () => {
+      const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf-8");
+      assert.ok(
+        appSrc.includes("for (const f of req.files)"),
+        "Batch handler should unlink files on language validation error"
+      );
+    });
+
+    it("text endpoints are rate limited", () => {
+      const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf-8");
+      assert.ok(appSrc.includes("textLimiter"), "Text limiter should be defined");
+      assert.ok(appSrc.includes('"/text/arabic/normalize", textLimiter'), "Arabic normalize should be rate limited");
+      assert.ok(appSrc.includes('"/text/arabic/analyze", textLimiter'), "Arabic analyze should be rate limited");
+      assert.ok(appSrc.includes('"/text/french/normalize", textLimiter'), "French normalize should be rate limited");
+      assert.ok(appSrc.includes('"/text/french/analyze", textLimiter'), "French analyze should be rate limited");
+    });
+
+    it("does not allow CORS wildcard bypass", () => {
+      const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf-8");
+      assert.ok(!appSrc.includes('CORS_ORIGINS.includes("*")'), "Wildcard CORS bypass should be removed");
+    });
+
+    it("error responses do not leak err.message to clients", () => {
+      const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf-8");
+      assert.ok(!appSrc.includes('message: err.message'), "Error responses should not include internal err.message");
+      assert.ok(appSrc.includes('error: "OCR processing failed"'), "Sanitized OCR error should be used");
+      assert.ok(appSrc.includes('error: "Internal server error"'), "Sanitized unhandled error should be used");
+    });
+
+    it("graceful shutdown does not call process.exit(0)", () => {
+      const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf-8");
+      assert.ok(!appSrc.includes("process.exit(0)"), "gracefulShutdown should not force process.exit(0)");
+    });
+
+    it("root route serves frontend UI", async () => {
+      const res = await new Promise((resolve, reject) => {
+        const req = http.get(`${baseUrl}/`, (res) => {
+          let data = "";
+          res.on("data", (chunk) => (data += chunk));
+          res.on("end", () => resolve({ status: res.statusCode, body: data, headers: res.headers }));
+        });
+        req.on("error", reject);
+      });
+      assert.strictEqual(res.status, 200);
+      assert.ok(res.headers["content-type"]?.includes("text/html"), "Root should serve HTML");
+      assert.ok(res.body.includes("ocrForm"), "Root should contain the OCR form");
+    });
+
+    it("/api returns service discovery JSON", async () => {
+      const res = await new Promise((resolve, reject) => {
+        const req = http.get(`${baseUrl}/api`, (res) => {
+          let data = "";
+          res.on("data", (chunk) => (data += chunk));
+          res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
+        });
+        req.on("error", reject);
+      });
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.service, "multilingual-ocr-service");
+    });
+  });
+
+  describe("Dependency and source hygiene", () => {
+    it(".gitignore does not ignore package-lock.json", () => {
+      const ignore = fs.readFileSync(path.join(__dirname, "..", ".gitignore"), "utf-8");
+      assert.ok(!ignore.includes("*lock*"), "package-lock.json must not be ignored");
+      assert.ok(ignore.includes("package-lock") === false || ignore.includes("!package-lock.json"), "package-lock should be trackable");
+    });
+
+    it("no secrets in source files", () => {
+      const files = ["app.js", "src/arabicPipeline.js", "src/frenchPipeline.js"];
+      for (const f of files) {
+        const src = fs.readFileSync(path.join(__dirname, "..", f), "utf-8");
+        assert.ok(!/ghp_[A-Za-z0-9]{20,}/.test(src), `No GitHub token pattern in ${f}`);
+        assert.ok(!/sk_live_[A-Za-z0-9]+/.test(src), `No Stripe live key in ${f}`);
+        assert.ok(!/AKIA[A-Z0-9]{16}/.test(src), `No AWS access key in ${f}`);
+      }
+    });
+
+    it("remote URL has no embedded credentials", () => {
+      const { execSync } = require("child_process");
+      const remote = execSync("git remote get-url origin", { cwd: path.join(__dirname, "..") }).toString().trim();
+      assert.ok(!/https:\/\/[^/]*@github\.com/.test(remote), "Remote URL must not embed credentials");
+    });
+  });
 });

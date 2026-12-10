@@ -32,7 +32,7 @@ const VALID_LANGUAGES = ["eng", "ara", "fra", "eng+ara", "eng+fra", "ara+fra", "
 
 const corsOptions = {
   origin: (origin, callback) => {
-    if (!origin || CORS_ORIGINS.includes("*") || CORS_ORIGINS.includes(origin)) {
+    if (!origin || CORS_ORIGINS.includes(origin)) {
       return callback(null, true);
     }
     return callback(new Error("Not allowed by CORS"));
@@ -54,6 +54,14 @@ const uploadLimiter = rateLimit({
   message: { error: "Too many uploads, please try again later." },
 });
 
+const textLimiter = rateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: RATE_LIMIT_MAX * 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+});
+
 function validateImageFormat(file) {
   const ext = path.extname(file.originalname).toLowerCase();
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -73,6 +81,20 @@ function validateFileSize(file) {
     return `File too large: ${file.size} bytes. Maximum: ${MAX_FILE_SIZE} bytes`;
   }
   return null;
+}
+
+async function validateImageContent(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".pdf") return null;
+  try {
+    const metadata = await sharp(filePath).metadata();
+    if (!metadata.format) {
+      return "Unable to determine image format";
+    }
+    return null;
+  } catch {
+    return "File content is not a valid image";
+  }
 }
 
 function validateLanguage(lang) {
@@ -97,7 +119,7 @@ function extractPdfText(filePath) {
     const pdfData = pdfParse(dataBuffer);
     return pdfData.text || "";
   } catch (err) {
-    console.error("PDF parsing error:", err);
+    console.error("PDF parsing error:", err.message);
     throw new Error("PDF parsing is currently unavailable");
   }
 }
@@ -155,9 +177,11 @@ async function preprocessImage(imagePath) {
 function buildOcrResponse(result, lang, arabicOptions = {}) {
   const {
     convertNumerals = false,
-    preserveHamza = false,
-    preserveTaMarbuta = false,
-    removeDiacritics = true,
+    normalizeHamza = false,
+    normalizeTaMarbuta = false,
+    normalizeAlifMaqsura = false,
+    normalizeTatweel = false,
+    removeDiacritics = false,
     applyOcrCorrections = false,
   } = arabicOptions;
 
@@ -166,8 +190,10 @@ function buildOcrResponse(result, lang, arabicOptions = {}) {
   const arabicDetected = containsArabic(cleanedText);
   const direction = detectTextDirection(cleanedText);
   const pipeline = processArabicPipeline(cleanedText, {
-    preserveHamza,
-    preserveTaMarbuta,
+    normalizeHamza,
+    normalizeTaMarbuta,
+    normalizeAlifMaqsura,
+    normalizeTatweel,
     removeDiacritics,
     convertNumerals,
     applyOcrCorrections,
@@ -189,6 +215,10 @@ function buildOcrResponse(result, lang, arabicOptions = {}) {
 const api = { runOcr, extractPdfText, getScheduler, buildOcrResponse, preprocessImage };
 
 app.get("/", (req, res) => {
+  res.type("text/html").send(fs.readFileSync(path.join(__dirname, "views", "index.ejs")));
+});
+
+app.get("/api", (req, res) => {
   res.json({
     service: "multilingual-ocr-service",
     status: "running",
@@ -217,6 +247,12 @@ app.post("/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
     return res.status(400).json({ error: sizeError });
   }
 
+  const contentError = await validateImageContent(req.file.path);
+  if (contentError) {
+    if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    return res.status(400).json({ error: contentError });
+  }
+
   const lang = req.body.lang || "eng";
   const langError = validateLanguage(lang);
   if (langError) {
@@ -225,9 +261,11 @@ app.post("/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
   }
 
   const convertNumerals = req.body.convertNumerals === "true";
-  const preserveHamza = req.body.preserveHamza === "true";
-  const preserveTaMarbuta = req.body.preserveTaMarbuta === "true";
-  const removeDiacritics = req.body.preserveDiacritics !== "true";
+  const normalizeHamza = req.body.normalizeHamza === "true";
+  const normalizeTaMarbuta = req.body.normalizeTaMarbuta === "true";
+  const normalizeAlifMaqsura = req.body.normalizeAlifMaqsura === "true";
+  const normalizeTatweel = req.body.normalizeTatweel === "true";
+  const removeDiacritics = req.body.removeDiacritics === "true";
   const applyOcrCorrections = req.body.applyOcrCorrections === "true";
 
   try {
@@ -237,8 +275,10 @@ app.post("/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
       const fakeResult = { text: pdfText, confidence: 0, words: [] };
       const response = api.buildOcrResponse(fakeResult, lang, {
         convertNumerals,
-        preserveHamza,
-        preserveTaMarbuta,
+        normalizeHamza,
+        normalizeTaMarbuta,
+        normalizeAlifMaqsura,
+        normalizeTatweel,
         removeDiacritics,
         applyOcrCorrections,
       });
@@ -249,18 +289,20 @@ app.post("/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
       const result = await api.runOcr(buffer, lang);
       res.json(api.buildOcrResponse(result, lang, {
         convertNumerals,
-        preserveHamza,
-        preserveTaMarbuta,
+        normalizeHamza,
+        normalizeTaMarbuta,
+        normalizeAlifMaqsura,
+        normalizeTatweel,
         removeDiacritics,
         applyOcrCorrections,
       }));
     }
   } catch (err) {
-    console.error("OCR error:", err);
+    console.error("OCR error:", err.message);
     if (err.message && err.message.includes("timeout")) {
-      res.status(408).json({ error: "OCR processing timed out", message: err.message });
+      res.status(408).json({ error: "OCR processing timed out" });
     } else {
-      res.status(500).json({ error: "OCR processing failed", message: err.message });
+      res.status(500).json({ error: "OCR processing failed" });
     }
   } finally {
     if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
@@ -273,13 +315,18 @@ app.post("/ocr/batch", uploadLimiter, upload.array("files", 10), async (req, res
   const lang = req.body.lang || "eng";
   const langError = validateLanguage(lang);
   if (langError) {
+    for (const f of req.files) {
+      if (fs.existsSync(f.path)) fs.unlinkSync(f.path);
+    }
     return res.status(400).json({ error: langError });
   }
 
   const convertNumerals = req.body.convertNumerals === "true";
-  const preserveHamza = req.body.preserveHamza === "true";
-  const preserveTaMarbuta = req.body.preserveTaMarbuta === "true";
-  const removeDiacritics = req.body.preserveDiacritics !== "true";
+  const normalizeHamza = req.body.normalizeHamza === "true";
+  const normalizeTaMarbuta = req.body.normalizeTaMarbuta === "true";
+  const normalizeAlifMaqsura = req.body.normalizeAlifMaqsura === "true";
+  const normalizeTatweel = req.body.normalizeTatweel === "true";
+  const removeDiacritics = req.body.removeDiacritics === "true";
   const applyOcrCorrections = req.body.applyOcrCorrections === "true";
 
   const results = [];
@@ -299,6 +346,13 @@ app.post("/ocr/batch", uploadLimiter, upload.array("files", 10), async (req, res
       continue;
     }
 
+    const contentError = await validateImageContent(file.path);
+    if (contentError) {
+      results.push({ file: file.originalname, error: contentError });
+      if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      continue;
+    }
+
     try {
       const ext = path.extname(file.originalname).toLowerCase();
       let result;
@@ -311,15 +365,18 @@ app.post("/ocr/batch", uploadLimiter, upload.array("files", 10), async (req, res
       }
       const response = api.buildOcrResponse(result, lang, {
         convertNumerals,
-        preserveHamza,
-        preserveTaMarbuta,
+        normalizeHamza,
+        normalizeTaMarbuta,
+        normalizeAlifMaqsura,
+        normalizeTatweel,
         removeDiacritics,
         applyOcrCorrections,
       });
       if (ext === ".pdf") response.pages = 1;
       results.push({ file: file.originalname, ...response });
     } catch (err) {
-      results.push({ file: file.originalname, error: err.message });
+      console.error("Batch OCR error:", err.message);
+      results.push({ file: file.originalname, error: "OCR processing failed" });
     } finally {
       if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
     }
@@ -328,19 +385,23 @@ app.post("/ocr/batch", uploadLimiter, upload.array("files", 10), async (req, res
   res.json({ results, processed: results.length });
 });
 
-app.post("/text/arabic/normalize", express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
+app.post("/text/arabic/normalize", textLimiter, express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
   const text = req.body || "";
   const query = req.query;
 
   const convertNumerals = query.convertNumerals === "true";
-  const preserveHamza = query.preserveHamza === "true";
-  const preserveTaMarbuta = query.preserveTaMarbuta === "true";
-  const removeDiacritics = query.preserveDiacritics !== "true";
+  const normalizeHamza = query.normalizeHamza === "true";
+  const normalizeTaMarbuta = query.normalizeTaMarbuta === "true";
+  const normalizeAlifMaqsura = query.normalizeAlifMaqsura === "true";
+  const normalizeTatweel = query.normalizeTatweel === "true";
+  const removeDiacritics = query.removeDiacritics === "true";
   const applyOcrCorrections = query.applyOcrCorrections === "true";
 
   const pipeline = processArabicPipeline(text, {
-    preserveHamza,
-    preserveTaMarbuta,
+    normalizeHamza,
+    normalizeTaMarbuta,
+    normalizeAlifMaqsura,
+    normalizeTatweel,
     removeDiacritics,
     convertNumerals,
     applyOcrCorrections,
@@ -352,17 +413,21 @@ app.post("/text/arabic/normalize", express.text({ type: "text/plain", limit: "1m
   });
 });
 
-app.post("/text/arabic/analyze", express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
+app.post("/text/arabic/analyze", textLimiter, express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
   const text = req.body || "";
   const query = req.query;
 
-  const preserveHamza = query.preserveHamza === "true";
-  const preserveTaMarbuta = query.preserveTaMarbuta === "true";
-  const removeDiacritics = query.preserveDiacritics !== "true";
+  const normalizeHamza = query.normalizeHamza === "true";
+  const normalizeTaMarbuta = query.normalizeTaMarbuta === "true";
+  const normalizeAlifMaqsura = query.normalizeAlifMaqsura === "true";
+  const normalizeTatweel = query.normalizeTatweel === "true";
+  const removeDiacritics = query.removeDiacritics === "true";
 
   const pipeline = processArabicPipeline(text, {
-    preserveHamza,
-    preserveTaMarbuta,
+    normalizeHamza,
+    normalizeTaMarbuta,
+    normalizeAlifMaqsura,
+    normalizeTatweel,
     removeDiacritics,
   });
 
@@ -386,7 +451,7 @@ app.post("/text/arabic/analyze", express.text({ type: "text/plain", limit: "1mb"
   });
 });
 
-app.post("/text/french/normalize", express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
+app.post("/text/french/normalize", textLimiter, express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
   const text = req.body || "";
   const query = req.query;
   const accentMode = query.accentMode || "default";
@@ -399,7 +464,7 @@ app.post("/text/french/normalize", express.text({ type: "text/plain", limit: "1m
   });
 });
 
-app.post("/text/french/analyze", express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
+app.post("/text/french/analyze", textLimiter, express.text({ type: "text/plain", limit: "1mb" }), (req, res) => {
   const text = req.body || "";
   const query = req.query;
   const accentMode = query.accentMode || "default";
@@ -416,7 +481,8 @@ app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: `Upload error: ${err.message}` });
   }
-  res.status(500).json({ error: err.message });
+  console.error("Unhandled error:", err.message);
+  res.status(500).json({ error: "Internal server error" });
 });
 
 function gracefulShutdown() {
@@ -426,7 +492,6 @@ function gracefulShutdown() {
     if (scheduler) {
       scheduler.terminate();
     }
-    process.exit(0);
   });
   setTimeout(() => {
     console.error("Forced shutdown due to timeout");
