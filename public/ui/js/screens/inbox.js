@@ -1,9 +1,12 @@
 /**
  * Inbox screen — drag-and-drop uploads to POST /ocr and POST /ocr/batch.
  * Shows upload progress, validation errors, OCR results.
+ * Stores last result in UIStore for cross-screen access.
  */
 (function (global) {
   "use strict";
+
+  const { UIStore } = global.UIStore || { UIStore: { setLastResult: () => {}, getLastResult: () => {} } };
 
   const state = {
     files: [],
@@ -81,6 +84,11 @@
         status.textContent = "done";
         status.className = "badge ok";
         state.results.push({ file: state.files[0].name, ...data });
+
+        // Store in UIStore for cross-screen access
+        UIStore.setLastFile(state.files[0]);
+        UIStore.setLastResult(data);
+
         state.totals.processed = 1;
       } catch (err) {
         status.textContent = "error";
@@ -105,12 +113,17 @@
             s.className = r.error ? "badge fail" : "badge ok";
           }
         });
+        // Store single result if only one file, or last result from batch
+        if (data.results && data.results.length > 0) {
+          UIStore.setLastFile(state.files[state.files.length - 1]);
+          UIStore.setLastResult(data.results[data.results.length - 1]);
+        }
       } catch (err) {
         state.files.forEach((f, i) => {
           const s = document.getElementById("file-status-" + i);
           if (s) { s.textContent = "error"; s.className = "badge fail"; }
-          state.results.push({ file: f.name, error: err.message });
         });
+        state.results.push({ file: state.files[0].name, error: err.message });
       }
     }
     state.loading = false;

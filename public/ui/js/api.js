@@ -1,43 +1,149 @@
 /**
- * API client for the existing backend endpoints.
+ * API client for existing backend endpoints.
+ * Centralized error handling, request cancellation, typed errors, loading states.
  * Only uses real backend contracts; no invented endpoints.
  */
 (function (global) {
   "use strict";
 
+  class APIError extends Error {
+    constructor(message, status, path, response) {
+      super(message);
+      this.name = "APIError";
+      this.status = status;
+      this.path = path;
+      this.response = response;
+    }
+  }
+
+  class CancellationError extends Error {
+    constructor() {
+      super("Request cancelled");
+      this.name = "CancellationError";
+    }
+  }
+
   const API = {
     base: "",
+    _pendingRequests: new Map(),
+    // Optional API key for /api/v1 endpoints (auth middleware checks x-api-key header)
+    apiKey: null,
 
-    async get(path) {
-      const res = await fetch(this.base + path, { headers: { Accept: "application/json" } });
-      if (!res.ok) throw new Error("GET " + path + " failed: " + res.status);
-      return res.json();
+    setApiKey(key) {
+      this.apiKey = key;
     },
-    async postJson(path, body) {
-      const res = await fetch(this.base + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error("POST " + path + " failed: " + res.status);
-      return res.json();
+
+    get(path, options = {}) {
+      return this._fetch("GET", path, null, options);
     },
-    async postForm(path, formData) {
-      const res = await fetch(this.base + path, { method: "POST", body: formData });
-      return res.json().then((data) => ({ ok: res.ok, status: res.status, data })).catch(() => ({ ok: res.ok, status: res.status, data: null }));
+
+    postJson(path, body, options = {}) {
+      return this._fetch("POST", path, body, { ...options, contentType: "application/json" });
     },
-    async postText(path, text, query = {}) {
+
+    postForm(path, formData, options = {}) {
+      return this._fetch("POST", path, formData, { ...options, contentType: "multipart/form-data" });
+    },
+
+    patch(path, body, options = {}) {
+      return this._fetch("PATCH", path, body, { ...options, contentType: "application/json" });
+    },
+
+    postText(path, text, query = {}, options = {}) {
       const params = new URLSearchParams(query).toString();
       const url = this.base + path + (params ? "?" + params : "");
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain" },
-        body: text,
+      return this._request("POST", url, text, {
+        ...options,
+        contentType: "text/plain",
+        bodyAsText: true,
       });
-      if (!res.ok) throw new Error("POST " + path + " failed: " + res.status);
-      return res.json();
+    },
+
+    async _request(method, url, body, options = {}) {
+      const controller = new AbortController();
+      const requestId = Math.random().toString(36).slice(2);
+      this._pendingRequests.set(requestId, controller);
+
+      const headers = { Accept: "application/json" };
+      if (options.contentType && options.contentType !== "multipart/form-data") {
+        headers["Content-Type"] = options.contentType;
+      }
+      // Include API key header for authenticated endpoints (x-api-key)
+      if (this.apiKey) {
+        headers["x-api-key"] = this.apiKey;
+      }
+
+      const init = {
+        method,
+        headers,
+        signal: controller.signal,
+      };
+
+      if (body !== null && body !== undefined) {
+        if (body instanceof FormData) {
+          init.body = body;
+        } else if (options.bodyAsText) {
+          init.body = body;
+        } else {
+          init.body = JSON.stringify(body);
+        }
+      }
+
+      try {
+        const res = await fetch(url, init);
+        this._pendingRequests.delete(requestId);
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new APIError(
+            errData.error || method + " " + url + " failed: " + res.status,
+            res.status,
+            url,
+            errData
+          );
+        }
+
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          return res.json();
+        }
+        return res.text();
+      } catch (err) {
+        this._pendingRequests.delete(requestId);
+        if (err.name === "AbortError" || err instanceof CancellationError) {
+          throw new CancellationError();
+        }
+        throw err;
+      }
+    },
+
+    _fetch(method, path, body, options = {}) {
+      return this._request(method, this.base + path, body, options)
+        .catch((err) => {
+          if (err instanceof CancellationError) throw err;
+          throw new APIError("Request failed: " + (err.message || err), 0, path, null);
+        });
+    },
+
+    cancelAll() {
+      this._pendingRequests.forEach((controller) => controller.abort());
+      this._pendingRequests.clear();
+    },
+
+    cancelRequest() {
+      this.cancelAll();
+    },
+
+    isPending() {
+      return this._pendingRequests.size > 0;
+    },
+
+    pendingCount() {
+      return this._pendingRequests.size;
     },
   };
 
-  global.API = API; // postTextRaw no longer needed
-})();
+  global.API = API;
+  global.APIError = APIError;
+  global.CancellationError = CancellationError;
+})(typeof window !== "undefined" ? window : globalThis);

@@ -23,36 +23,35 @@ For unavailable screens: documents the required API contract.
 | Integrations | List webhook endpoints | `/api/v1/webhooks/endpoints` | GET | — | `[{ id, url, secret, retries, backoff, idempotencyKeys }]` |
 | Integrations | Register webhook endpoint | `/api/v1/webhooks/register` | POST | JSON: `{ url }` | `{ endpoint: {...} }` |
 | Integrations | List deliveries | `/api/v1/webhooks/endpoints/:id/deliveries` | GET | — | `[{ eventId, status, attempts, timestamp }]` |
-
+| **Documents** | **List documents (paginated, filtered)** | **`/api/v1/documents`** | **GET** | **query: page, size, search, status, docType, folderId, metadata(JSON), includeArchived** | **`{ items: [{ id, title, tenantId, status, version, createdAt, ocrStatus, docType, folderId, tags[], metadata }], total, page, size, pages }`** |
+| **Documents** | **Get document detail + versions + audit** | **`/api/v1/documents/:id`** | **GET** | **—** | **`{ document: { ..., versions[], auditTrail[] } }`** |
+| **Documents** | **Get document content (binary)** | **`/api/v1/documents/:id/content`** | **GET** | **—** | **binary stream** |
+| **Documents** | **Get metadata** | **`/api/v1/documents/:id/metadata`** | **GET** | **—** | **`{ metadata, tags[] }`** |
+| **Documents** | **Update metadata** | **`/api/v1/documents/:id/metadata`** | **PATCH** | **JSON: metadata object** | **updated metadata** |
+| **Documents** | **List versions** | **`/api/v1/documents/:id/versions`** | **GET** | **—** | **`{ items: [{ version, snapshotAt, ocrVersion, metadata, createdAt, createdBy }] }`** |
+| **Documents** | **Soft-delete** | **`/api/v1/documents/:id`** | **DELETE** | **—** | **`{ success: true }`** |
+| **Documents** | **Verify (create review task)** | **`/api/v1/documents/:id/verify`** | **POST** | **—** | **`{ taskId }`** |
+| **Documents** | **Submit correction** | **`/api/v1/documents/:id/correct`** | **POST** | **JSON: correction data** | **correction object** |
+| **Documents** | **Repository stats** | **`/api/v1/documents/stats`** | **GET** | **—** | **`{ total, byStatus, byType, storageBytes }`** |
+| **Documents** | **Register new document** | **`/api/v1/documents`** | **POST** | **JSON: { title, tenantId, docType, folderId, content, metadata, tags[] }** | **created document** |
+| **Verification Center** | **List review tasks (filtered)** | **`/api/v1/review-tasks`** | **GET** | **query: status, assignedTo, documentId** | **`{ tasks: [{ id, documentId, reviewer, assignedTo, state, createdAt, completedAt, approvals[], rejections[], reviewNotes[], document? }], total }`** |
+| **Verification Center** | **Get task detail + document + history** | **`/api/v1/review-tasks/:id`** | **GET** | **—** | **`{ task: {...}, document, history[] }`** |
+| **Verification Center** | **Create review task** | **`/api/v1/review-tasks`** | **POST** | **JSON: { documentId, reviewer?, assignedTo? }** | **created task** |
+| **Verification Center** | **Update task (assign/start/note/correct)** | **`/api/v1/review-tasks/:id`** | **PATCH** | **JSON: { action, assignedTo?, note?, correction? }** | **updated task** |
+| **Verification Center** | **Approve task** | **`/api/v1/review-tasks/:id/approve`** | **POST** | **JSON: { userId? }** | **updated task** |
+| **Verification Center** | **Reject task** | **`/api/v1/review-tasks/:id/reject`** | **POST** | **JSON: { userId, reason }** | **updated task** |
+| **Verification Center** | **Queue stats** | **`/api/v1/review-tasks/stats`** | **GET** | **—** | **`{ total, byState, pending, inProgress, approved, rejected, completed }`** |
 ---
 
 ## 2. Screens with no backend data source (unavailable)
 
 | Screen | Required API contract (for future integration) | Backend status |
 |---|---|---|
-| Documents | `GET /api/v1/documents?page&size&search&metadata` | Not mounted (library module only) |
-| Verification Center | `GET /api/v1/review-tasks?status=pending` | Not mounted (library module only) |
 | Classification | `GET /api/v1/classification?documentId` | Not mounted (document-intelligence module only) |
 | Languages & Engines | `GET /api/v1/engines` | Not mounted (engines factory exists in code) |
 | Analytics | `GET /api/v1/analytics/overview` | Not mounted (enterprise service only) |
 | Users & Permissions | `GET /api/v1/users`, `GET /api/v1/roles` | Not mounted (rbac module exists) |
 | Administration | `GET /api/v1/admin/settings` | Not mounted (rbac module exists) |
-
----
-
-## 2. Screens with no backend data source (unavailable)
-
-| Screen | Required API contract (for future integration) |
-|---|---|
-| Documents | `GET /api/v1/documents?page&size&search&metadata` → `{ items: [{ id, title, tenantId, status, version, createdAt, ocrLanguage, confidence, tags[] }], total }`<br>`GET /api/v1/documents/:id` → full document + versions + audit trail<br>`DELETE /api/v1/documents/:id` (soft-delete) |
-| Processing Pipelines | `GET /pipelines` → `[{ id, name, tenantId, status, steps[], triggers[], version }]`<br>`POST /pipelines` (create)<br>`GET /pipelines/:id` (details)<br>`POST /execute` → `{ executionId, status, currentStepId }`<br>`GET /executions?pipelineId&status&tenantId` |
-| Verification Center | `GET /api/v1/review-tasks?status=pending&assignedTo&tenantId` → `[{ id, documentId, tenantId, priority, confidence, createdAt, currentStepId }]`<br>`GET /api/v1/review-tasks/:id` → task details + original text + extracted fields<br>`POST /api/v1/review-tasks/:id/approve`<br>`POST /api/v1/review-tasks/:id/reject`<br>`POST /api/v1/review-tasks/:id/correct` (submit corrected text/fields) |
-| Classification | `GET /api/v1/classification?documentId&tenantId` → `{ documentType, confidence, classes[] }`<br>`POST /api/v1/classification` (train/evaluate) |
-| Languages & Engines | `GET /api/v1/engines` → `[{ name, type, available, languages[], timeoutMs }]`<br>`POST /api/v1/engines` (configure) |
-| Analytics | `GET /api/v1/analytics/overview?from&to` → `{ docsProcessed, docsPending, avgTime, accuracy, throughput }`<br>`GET /api/v1/analytics/by-language` → `[{ lang, count, avgConfidence, cer, wer }]`<br>`GET /api/v1/analytics/failures` → `{ total, byErrorCode }` |
-| Integrations | `GET /webhooks/endpoints` → `[{ id, url, secret, retries, backoff, idempotencyKeys }]`<br>`POST /webhooks/register` (register)<br>`GET /webhooks/endpoints/:id/deliveries` → history |
-| Users & Permissions | `GET /api/v1/users` → `[{ id, email, roles[], tenantId }]`<br>`POST /api/v1/users` (invite)<br>`GET /api/v1/roles` → `[{ id, permissions[] }]`<br>`POST /api/v1/roles` |
-| Administration | `GET /api/v1/admin/settings` → `{ corsOrigins, rateLimits, maxFileSize, ocrTimeout, confidenceThreshold }`<br>`PUT /api/v1/admin/settings` (update)<br>`GET /api/v1/admin/audit-log` → `[{ timestamp, user, action, tenant, details }]` |
 
 ---
 
@@ -114,12 +113,12 @@ const res = await API.get("/api/v1/webhooks/endpoints/:id/deliveries");
 | `/ocr`, `/ocr/batch` | Real (backend) |
 | `/text/arabic/normalize`, `/text/arabic/analyze` | Real (backend) |
 | `/text/french/normalize`, `/text/french/analyze` | Real (backend) |
-| `/api/v1/documents` | Not mounted (library module only) |
-| `/api/v1/review-tasks` | Not mounted (library module only) |
-| `/pipelines`, `/execute`, `/executions` | Not mounted (automation routes exist but not wired) |
+| `/api/v1/documents` | Real (backend, mounted in app.js under /api/v1) |
+| `/api/v1/review-tasks` | Real (backend, mounted in app.js under /api/v1) |
+| `/api/v1/pipelines`, `/api/v1/execute`, `/api/v1/executions` | Real (backend, mounted in app.js under /api/v1) |
 | `/api/v1/engines`, `/api/v1/analytics/*` | Not mounted |
 | `/api/v1/admin/*`, `/api/v1/users` | Not mounted |
-| `/webhooks/*` | Not mounted (automation routes exist but not wired) |
+| `/api/v1/webhooks/*` | Real (backend, mounted in app.js under /api/v1) |
 
 ---
 

@@ -109,10 +109,8 @@ class WorkflowEngine {
     const task = this.tasks.get(taskId);
     if (!task) throw new Error("Task not found");
     task.approvals.push(userId);
-    if (task.state === REVIEW_STATES.IN_PROGRESS) {
-      task.state = REVIEW_STATES.APPROVED;
-      task.completedAt = new Date().toISOString();
-    }
+    task.state = REVIEW_STATES.APPROVED;
+    task.completedAt = new Date().toISOString();
     this._log(taskId, { action: "approved", details: { approver: userId } });
     return task;
   }

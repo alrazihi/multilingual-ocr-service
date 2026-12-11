@@ -22,11 +22,13 @@ browser toolchain is available.
 | 2 | Shell dark theme | `02-shell-dark.png` | Not captured | `data-theme="dark"` |
 | 3 | Overview dashboard | `03-overview.png` | Not captured | `#/overview`, real health data |
 | 4 | Document Inbox | `04-inbox.png` | Not captured | `#/inbox`, drop zone, results |
-| 5 | OCR Studio | `05-ocr-studio.png` | Not captured | `#/ocr-studio`, viewer + text |
-| 6 | Unavailable banner | `06-unavailable.png` | Not captured | `#/documents` or `#/analytics` |
-| 7 | Mobile view | `07-mobile.png` | Not captured | 375px width, off-canvas nav |
-| 8 | Inbox with results | `08-inbox-results.png` | Not captured | After `/ocr` batch upload |
-| 9 | OCR Studio text analysis | `09-ocr-studio-text.png` | Not captured | Arabic analysis panel |
+| 5 | OCR Studio 2.0 three-panel | `05-ocr-studio.png` | Not captured | `#/ocr-studio`, document info (left), preview (center), extraction (right) |
+| 6 | Document Repository (unavailable) | `06-documents.png` | Not captured | `#/documents`, contract banner |
+| 7 | Verification Center (unavailable) | `07-verification.png` | Not captured | `#/verification`, contract banner |
+| 8 | Unavailable banner generic | `08-unavailable.png` | Not captured | `#/analytics` or other unavailable |
+| 9 | Mobile view | `09-mobile.png` | Not captured | 375px width, off-canvas nav |
+| 10 | Inbox with results | `10-inbox-results.png` | Not captured | After `/ocr` batch upload |
+| 11 | OCR Studio text analysis | `11-ocr-studio-text.png` | Not captured | Arabic analysis panel |
 
 Place screenshots under `docs/screenshots/` (commit alongside UI changes).
 

@@ -43,7 +43,7 @@ const corsOptions = {
     return callback(new Error("Not allowed by CORS"));
   },
   methods: ["GET", "POST"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
 };
 
 app.use(helmet());
@@ -203,6 +203,14 @@ app.post("/api/v1/ocr", uploadLimiter, upload.single("file"), async (req, res) =
 
   // Mount automation platform routes (pipelines, executions, webhooks, openapi)
   app.use("/api/v1", automationRouter);
+
+  // Mount Document Repository routes under /api/v1
+  const documentRepoModule = require("./src/modules/document-repository/http-adapter");
+  app.use("/api/v1", documentRepoModule.router);
+
+  // Mount Review Workstation routes under /api/v1
+  const reviewModule = require("./src/modules/review-workstation/http-adapter");
+  app.use("/api/v1", reviewModule.router);
 
   return { app, container, pipeline };
 }

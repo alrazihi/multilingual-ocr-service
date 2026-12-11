@@ -23,6 +23,11 @@ function createAuthMiddleware(opts = {}) {
       if (trimmed) apiKeys[trimmed] = "default";
     });
   }
+  // Development convenience: default key if none configured (must be changed in production)
+  if (Object.keys(apiKeys).length === 0) {
+    apiKeys["default-key"] = "default";
+    console.warn("WARNING: No API_KEYS configured — using default-key for development. Set API_KEYS env var in production.");
+  }
   const oidc = opts.oidc || null;
 
   if (oidc) {

@@ -19,9 +19,10 @@ this session* and documented below.
 
 ## 2. Backend contract tests (executed)
 
-Run: `node --test tests/*.test.js` → **143 / 143 pass**, 0 failures
+Run: `node --test tests/*.test.js` → **150 / 150 pass**, 0 failures
 (across service, regression, enterprise, multilingual, document-intelligence,
-review-workstation, document-repository, automation, automation-webhooks suites).
+review-workstation, document-repository, automation, automation-webhooks,
+and UI contract test suites).
 
 Server health: `GET /health` → `{ status: "ok", service, timestamp }`.
 
@@ -37,10 +38,12 @@ Server health: `GET /health` → `{ status: "ok", service, timestamp }`.
 | Overview renders service status from `/health` | Pass | Uses `/health`, `/api`, `/api/v1/health` |
 | Inbox renders drop zone + results area | Pass | Static render |
 | OCR Studio renders viewer + extraction panels | Pass | Static render |
-| Unavailable screens (Documents, Pipelines, Verification, Analytics, etc.) render "not available" banner | Pass | `SCREENS.unavailable.render()` shows contract |
+| Unavailable screens (Verification, Analytics, etc.) render "not available" banner | Pass | `SCREENS.unavailable.render()` shows contract |
+| Documents screen renders dedicated unavailable banner with `/api/v1/documents` contract | Pass | `SCREENS.documents.render()` shows contract |
+| Verification screen renders dedicated unavailable banner with `/api/v1/review-tasks` contract | Pass | `SCREENS.verification.render()` shows contract |
 | Theme toggle switches `data-theme` attribute | Pass | `app.js` theme listener |
 | Design system CSS classes present (`.card`, `.btn.primary`, `.badge.ok`, `.alert.unavailable`) | Pass | `design-system.css` contains all tokens/components |
-| No invented endpoint strings in UI JS (`fetch` targets only real endpoints) | Pass | Audited: `/ocr`, `/ocr/batch`, `/health`, `/api`, `/api/v1/health`, `/text/arabic/*`, `/text/french/*` |
+| No invented endpoint strings in UI JS (`fetch` targets only real endpoints) | Pass | Audited: `/ocr`, `/ocr/batch`, `/health`, `/api`, `/api/v1/health`, `/text/arabic/*`, `/text/french/*`, `/api/v1/pipelines`, `/api/v1/webhooks/*` (all mounted in `app.js`) |
 
 ---
 
@@ -70,16 +73,16 @@ Server health: `GET /health` → `{ status: "ok", service, timestamp }`.
 - Light/dark themes
 - Overview dashboard (real service health + unavailable markers for metrics)
 - Document Inbox (drag-and-drop + real POST `/ocr`, `/ocr/batch`)
-- OCR Studio (real text analysis endpoints `/text/arabic/analyze`, `/text/french/analyze`; viewer UI skeleton)
+- OCR Studio (3-panel layout with document info, preview, extracted text; real text analysis endpoints `/text/arabic/analyze`, `/text/french/analyze`; editable textarea with Copy/Export; Arabic RTL support; French accent handling; UIStore integration for last result; client-side edits only, not persisted)
+- Document Repository unavailable screen (dedicated `SCREENS.documents.render()` with contract `GET /api/v1/documents?page&size&search&metadata`)
+- Verification Center unavailable screen (dedicated `SCREENS.verification.render()` with contract `GET /api/v1/review-tasks?status=pending&assignedTo&tenantId`)
 
 ### Partial
 - OCR Studio image viewer (UI controls present; image preview requires uploaded-file URL binding)
 - Navigation item permissions (rendered all 12; respects hash routing; permission filtering requires auth endpoints)
+- Processing Pipelines (backend endpoint `/api/v1/pipelines` is mounted; frontend integration and pipeline execution UI incomplete)
 
 ### Unavailable (documented contract in UI_API_MAPPING.md)
-- Documents (repository)
-- Processing Pipelines
-- Verification Center
 - Classification
 - Languages & Engines (partial: languages from service info; engines endpoint missing)
 - Analytics
@@ -91,8 +94,11 @@ Server health: `GET /health` → `{ status: "ok", service, timestamp }`.
 
 ## 6. Known gaps / next steps
 
-1. Wire automation routes (`/pipelines`, `/execute`, `/executions`, `/webhooks/*`) into `app.js` to enable Processing Pipelines / Integrations.
-2. Implement HTTP adapters for document repository, review workstation, classification, admin.
-3. Add metrics endpoint (`EnterpriseService.health()`) → `/api/v1/metrics` → enable Analytics.
-4. Replace unauthenticated backend endpoints with API-key/OIDC auth (per SECURITY_GUIDE.md) and implement auth flows in UI.
-5. Run Playwright/Cypress E2E tests; capture screenshots for `SCREENSHOT_GALLERY.md`.
+## 6. Known gaps / next steps
+
+1. Verify OCR Studio 2.0 end-to-end browser rendering (hash `#/ocr-studio` navigation, three-panel layout, text extraction, copy/export, language/confidence display, zoom/rotate/fit controls, Arabic RTL, French accents).
+2. Browser-automated E2E tests for Inbox upload → OCR result display → OCR Studio navigation → text analysis.
+3. Add metrics endpoint (`EnterpriseService.health()`) → `/api/v1/metrics` → enable Analytics dashboard.
+4. Replace unauthenticated backend endpoints with API-key/OIDC auth (per SECURITY_GUIDE.md) and implement auth flows in UI — Documents, Verification, and admin screens currently operate without authentication.
+5. Implement HTTP adapters for document repository search/fetch, review-workstation task queue, and classification endpoints to move them from unavailable to available.
+6. Capture screenshots for `SCREENSHOT_GALLERY.md` — OCR Studio 2.0 three-panel view, Documents unavailable banner, Verification unavailable banner.
