@@ -218,7 +218,23 @@ function buildOcrResponse(result, lang, arabicOptions = {}) {
 const api = { runOcr, extractPdfText, getScheduler, buildOcrResponse, preprocessImage };
 
 app.get("/", (req, res) => {
-  res.type("text/html").send(fs.readFileSync(path.join(__dirname, "public", "ui", "index.html")));
+  const p = path.join(__dirname, "public", "ui", "index.html");
+  if (fs.existsSync(p)) {
+    res.type("text/html").send(fs.readFileSync(p));
+  } else {
+    res.type("text/html").sendFile(path.join(__dirname, "views", "index.ejs"));
+  }
+});
+
+// SPA fallback for deep linking — serve index.html for unknown GET paths
+// that are not API endpoints. Hash-based client routing handles the rest.
+app.get(/^(?!\/api|\/health|\/text|\/ocr|\/legacy-form|\/uploads).*$/, (req, res) => {
+  const p = path.join(__dirname, "public", "ui", "index.html");
+  if (fs.existsSync(p)) {
+    res.type("text/html").send(fs.readFileSync(p));
+  } else {
+    res.status(404).json({ error: "Not found" });
+  }
 });
 
 // Legacy frontend form (still available)
@@ -484,6 +500,16 @@ app.post("/text/french/analyze", textLimiter, express.text({ type: "text/plain",
     language: "fra",
   });
 });
+
+// Mount automation platform routes under /api/v1 (real existing routes)
+const automationModule = require("./src/modules/automation/api/routes");
+const { setEngine } = automationModule;
+const automationRouter = automationModule.router;
+const { PipelineEngine } = require("./src/modules/automation/engine");
+const automationEngine = new PipelineEngine({});
+setEngine(automationEngine);
+
+app.use("/api/v1", automationRouter);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {

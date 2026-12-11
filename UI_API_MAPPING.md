@@ -18,6 +18,25 @@ For unavailable screens: documents the required API contract.
 | OCR Studio | Arabic text normalize | `/text/arabic/normalize` | POST | text/plain body, query params | `normalizedText`, `wordFrequency[]`, `direction`, `containsArabic`, etc. |
 | OCR Studio | French text analyze | `/text/french/analyze` | POST | text/plain body, `accentMode` query | `normalizedText`, `tokens`, `wordFrequency[]` |
 | OCR Studio | French text normalize | `/text/french/normalize` | POST | text/plain body, `accentMode` query | `normalizedText`, `tokens` |
+| Processing Pipelines | List pipelines | `/api/v1/pipelines` | GET | — | `{ pipelines: [{ id, name, tenantId, status, steps[], version }] }` |
+| Processing Pipelines | View pipeline | `/api/v1/pipelines/:id` | GET | — | full pipeline definition |
+| Integrations | List webhook endpoints | `/api/v1/webhooks/endpoints` | GET | — | `[{ id, url, secret, retries, backoff, idempotencyKeys }]` |
+| Integrations | Register webhook endpoint | `/api/v1/webhooks/register` | POST | JSON: `{ url }` | `{ endpoint: {...} }` |
+| Integrations | List deliveries | `/api/v1/webhooks/endpoints/:id/deliveries` | GET | — | `[{ eventId, status, attempts, timestamp }]` |
+
+---
+
+## 2. Screens with no backend data source (unavailable)
+
+| Screen | Required API contract (for future integration) | Backend status |
+|---|---|---|
+| Documents | `GET /api/v1/documents?page&size&search&metadata` | Not mounted (library module only) |
+| Verification Center | `GET /api/v1/review-tasks?status=pending` | Not mounted (library module only) |
+| Classification | `GET /api/v1/classification?documentId` | Not mounted (document-intelligence module only) |
+| Languages & Engines | `GET /api/v1/engines` | Not mounted (engines factory exists in code) |
+| Analytics | `GET /api/v1/analytics/overview` | Not mounted (enterprise service only) |
+| Users & Permissions | `GET /api/v1/users`, `GET /api/v1/roles` | Not mounted (rbac module exists) |
+| Administration | `GET /api/v1/admin/settings` | Not mounted (rbac module exists) |
 
 ---
 
@@ -65,6 +84,24 @@ const res = await fetch("/ocr/batch", { method: "POST", body: fd });
 // Arabic text analysis (real endpoint)
 const res = await API.postText("/text/arabic/analyze", text, query);
 // query keys: normalizeHamza, removeDiacritics, applyOcrCorrections
+```
+
+### 3.4 Processing Pipelines (`pipelines.js`)
+```js
+// List pipelines (mounted in app.js under /api/v1)
+const res = await API.get("/api/v1/pipelines");
+// View pipeline details
+const res = await API.get("/api/v1/pipelines/:id");
+```
+
+### 3.5 Integrations (`integrations.js`)
+```js
+// List webhook endpoints (mounted in app.js under /api/v1)
+const res = await API.get("/api/v1/webhooks/endpoints");
+// Register endpoint
+const res = await API.postJson("/api/v1/webhooks/register", { url: "https://..." });
+// List deliveries
+const res = await API.get("/api/v1/webhooks/endpoints/:id/deliveries");
 ```
 
 ---

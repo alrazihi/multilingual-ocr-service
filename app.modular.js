@@ -147,10 +147,24 @@ async function bootstrap() {
   container.registerInstance("documentIngestion", ingestion);
 
   const pipeline = new OcrPipeline(container);
-  const controller = makeOcrController(pipeline, buildEngineFactory());
+const { PipelineEngine } = require("./src/modules/automation/engine");
+const automationModule = require("./src/modules/automation/api/routes");
+const { setEngine } = automationModule;
+const automationRouter = automationModule.router;
 
-  app.get("/api/v1", controller.serviceInfo);
-  app.post("/api/v1/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
+// OCR controller
+const controller = makeOcrController(pipeline, buildEngineFactory());
+
+// Automation platform setup
+const automationEngine = new PipelineEngine({
+  lifecycleService: container.lifecycleService,
+  reviewWorkstation: container.reviewWorkstation,
+  defaultEngine: "tesseract.js",
+});
+setEngine(automationEngine);
+
+app.get("/api/v1", controller.serviceInfo);
+app.post("/api/v1/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ error: "No file uploaded" });
       const fmtErr = validateImageFormat(req.file);
@@ -186,6 +200,9 @@ async function bootstrap() {
   app.get("/api/v1/health", (req, res) => {
     res.json({ status: "ok", service: "multilingual-ocr-service", mode: "modular", timestamp: new Date().toISOString() });
   });
+
+  // Mount automation platform routes (pipelines, executions, webhooks, openapi)
+  app.use("/api/v1", automationRouter);
 
   return { app, container, pipeline };
 }
