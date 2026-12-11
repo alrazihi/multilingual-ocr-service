@@ -1,0 +1,82 @@
+# =============================================================================
+# Multilingual OCR Service — Enterprise Production Docker Image
+# Multi-stage build: deps (native) → runtime (non-root, Tesseract, traineddata)
+# =============================================================================
+
+# --- Stage 1: Build (native deps) ----------------------------------------------
+FROM node:20-bookworm-slim AS builder
+
+WORKDIR /build
+
+# Build tools for sharp/libvips and any native modules
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 make g++ ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install production deps first for better layer caching
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+# --- Stage 2: Runtime ---------------------------------------------------------
+FROM node:20-bookworm-slim AS runtime
+
+ARG OCR_LANGS="eng ara fra"
+ARG APP_VERSION="1.0.0"
+
+LABEL org.opencontainers.image.title="multilingual-ocr-service" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Enterprise multilingual OCR platform (Arabic / French / English)"
+
+ENV NODE_ENV=production \
+    OCR_LANGS="${OCR_LANGS}" \
+    PORT=5001
+
+# Tesseract engine + language data baked in; minimal runtime libs only
+RUN set -eu; \
+    apt-get update; \
+    for lang in ${OCR_LANGS}; do \
+      apt-get install -y --no-install-recommends "tesseract-ocr-${lang}" || \
+        echo "WARN: tesseract-ocr-${lang} not available for this Debian version — will use tesseract.js traineddata"; \
+    done; \
+    apt-get install -y --no-install-recommends \
+      tesseract-ocr \
+      ca-certificates \
+      libvips42 \
+      curl \
+      tini; \
+    apt-get purge -y --auto-remove 2>/dev/null || true; \
+    rm -rf /var/lib/apt/lists/*
+
+# Least-privilege: dedicated system user, no shell login
+RUN groupadd --system ocr && useradd --system --gid ocr \
+      --home-dir /app --shell /usr/sbin/nologin ocr
+
+WORKDIR /app
+
+# Copy built deps + app source (exclude .git, node_modules, uploads, tests)
+COPY --from=builder /build/node_modules ./node_modules
+COPY --chown=ocr:ocr ./src ./src
+COPY --chown=ocr:ocr ./api ./api
+COPY --chown=ocr:ocr ./public ./public
+COPY --chown=ocr:ocr ./app.js ./app.js
+COPY --chown=ocr:ocr ./app.modular.js ./app.modular.js
+COPY --chown=ocr:ocr ./package.json ./package.json
+COPY --chown=ocr:ocr ./benchmarks/multilingual-golden ./benchmarks/multilingual-golden
+# Bundled English traineddata (offline fallback — no network needed)
+COPY --chown=ocr:ocr ./eng.traineddata ./eng.traineddata
+
+# Writable runtime dirs (owned by non-root user)
+RUN mkdir -p /app/uploads /app/logs /app/backups /app/config/engines \
+    && chown -R ocr:ocr /app/uploads /app/logs /app/backups /app/config
+
+USER ocr
+
+EXPOSE 5001
+
+# Liveness + readiness: /health and /health/ready
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+  CMD curl -sf http://localhost:${PORT}/health || exit 1
+
+# tini reaps zombies; PID 1 signal forwarding for graceful shutdown
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "app.js"]

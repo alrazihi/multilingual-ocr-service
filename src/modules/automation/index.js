@@ -14,6 +14,10 @@ const engineModule = require("./engine");
 const webhooksModule = require("./webhooks");
 const authModule = require("./auth");
 const openapiModule = require("./openapi");
+const adaptersModule = require("./adapters");
+const batchModule = require("./batch");
+const asyncModule = require("./async-processing");
+const triggersModule = require("./triggers");
 
 module.exports = {
   // Pipeline definitions
@@ -31,6 +35,18 @@ module.exports = {
   // Execution engine
   PipelineEngine: engineModule.PipelineEngine,
   PipelineExecution: engineModule.PipelineExecution,
+
+  // Adapters
+  LaserficheAdapter: adaptersModule.LaserficheAdapter,
+  ExecuraAdapter: adaptersModule.ExecuraAdapter,
+  ECMAdapter: adaptersModule.ECMAdapter,
+
+  // Batch import/export
+  importFromDirectory: batchModule.importFromDirectory,
+  exportToJson: batchModule.exportToJson,
+
+  // Async processing
+  AsyncProcessingService: asyncModule.AsyncProcessingService,
 
   // Webhooks
   WebhookEndpoint: webhooksModule.WebhookEndpoint,
@@ -51,6 +67,17 @@ module.exports = {
 
   // OpenAPI
   buildOpenApiSpec: openapiModule.buildOpenApiSpec,
+
+  // Triggers
+  Trigger: triggersModule.Trigger,
+  ApiTrigger: triggersModule.ApiTrigger,
+  WatchFolderTrigger: triggersModule.WatchFolderTrigger,
+  WebhookInTrigger: triggersModule.WebhookInTrigger,
+  ScheduleTrigger: triggersModule.ScheduleTrigger,
+  MessageQueueTrigger: triggersModule.MessageQueueTrigger,
+  BatchImportTrigger: triggersModule.BatchImportTrigger,
+  createTrigger: triggersModule.createTrigger,
+  TriggerManager: triggersModule.TriggerManager,
 
   // API routes
   routes: require("./api/routes"),

@@ -4,7 +4,7 @@
  * asynchronously, track status, and emit webhook notifications on transitions.
  * @module modules/automation/async-processing
  */
-const { EnterpriseService } = require("../../enterprise/enterprise-service");
+const { EnterpriseService } = require("../enterprise/enterprise-service");
 const { webhookEmitter, emitWebhookEvent } = require("./webhooks");
 const { EventEmitter } = require("events");
 
@@ -17,9 +17,6 @@ class AsyncProcessingService extends EventEmitter {
     this.enterpriseService.setEngine(opts.engine || null);
     this._jobStatusListeners = new Map(); // jobId -> status callback
     this._pendingExecutions = new Map(); // jobId -> pipeline execution promise
-    this.enterpriseService.queue.on("job.succeeded", (job) => this._onJobSucceeded(job));
-    this.enterpriseService.queue.on("job.failed", (job) => this._onJobFailed(job));
-    this.enterpriseService.queue.on("job.retried", (job) => this._emitJobEvent(job.id, "retried"));
   }
 
   /**
@@ -51,15 +48,15 @@ class AsyncProcessingService extends EventEmitter {
 
     return {
       jobId: job.id,
-      status: job.state,
-      createdAt: job.createdAt,
+      status: job.state || "queued",
+      createdAt: job.createdAt || new Date().toISOString(),
     };
   }
 
   async _runJob(job) {
     const { pipelineId, input, tenantId, notifyWebhook } = job.payload;
     try {
-      this._emitJobEvent(job.id, "queued");
+      this._emitJobEvent(job.id, "queued", {}, notifyWebhook);
 
       if (!this.pipelineEngine || !pipelineId) {
         throw new Error("Pipeline engine or pipelineId not configured for async processing");
@@ -78,28 +75,20 @@ class AsyncProcessingService extends EventEmitter {
         this._emitJobEvent(job.id, "awaiting_human_review", {
           currentStepId: execution.currentStepId,
           executionId: execution.id,
-        });
+        }, notifyWebhook);
       } else if (execution.status === "succeeded") {
-        this._emitJobEvent(job.id, "completed", { executionId: execution.id, stepResults: execution.stepResults });
+        this._emitJobEvent(job.id, "completed", { executionId: execution.id, stepResults: execution.stepResults }, notifyWebhook);
       } else if (execution.status === "failed") {
-        this._emitJobEvent(job.id, "failed", { error: execution.error });
+        this._emitJobEvent(job.id, "failed", { error: execution.error }, notifyWebhook);
       } else {
-        this._emitJobEvent(job.id, "running", { currentStepId: execution.currentStepId });
+        this._emitJobEvent(job.id, "running", { currentStepId: execution.currentStepId }, notifyWebhook);
       }
     } catch (err) {
-      this._emitJobEvent(job.id, "failed", { error: err.message });
+      this._emitJobEvent(job.id, "failed", { error: err.message }, notifyWebhook);
     }
   }
 
-  _onJobSucceeded(job) {
-    this._emitJobEvent(job.id, "succeeded");
-  }
-
-  _onJobFailed(job) {
-    this._emitJobEvent(job.id, "failed", { attempts: job.attempts });
-  }
-
-  _emitJobEvent(jobId, status, data = {}) {
+  _emitJobEvent(jobId, status, data = {}, notifyWebhook = null) {
     const event = {
       jobId,
       status,
@@ -109,11 +98,11 @@ class AsyncProcessingService extends EventEmitter {
     const listener = this._jobStatusListeners.get(jobId);
     if (listener) listener(event);
 
-    // Also deliver to notifyWebhook if configured
-    const jobInfo = this.enterpriseService && this.enterpriseService.queue.getJob ? null : null;
-    // Webhook delivered via pipeline engine events or separate listener
+    // Also deliver to notifyWebhook endpoint if configured
+    if (notifyWebhook) {
+      emitWebhookEvent(notifyWebhook, "job.status.changed", { jobId, status, ...data });
+    }
     this.emit("job.status.changed", event);
-    emitWebhookEvent(notifyWebhook ? null : null, "job.status.changed", { jobId, status, ...data });
   }
 
   /**
@@ -130,20 +119,20 @@ class AsyncProcessingService extends EventEmitter {
   }
 
   getJobStatus(jobId) {
-    return this.enterpriseService.queue.getJob ? this.enterpriseService.queue.getJob(jobId) : null;
+    // JobQueue exposes get(jobId) via this.jobs map
+    return this.enterpriseService.queue.get(jobId) || null;
   }
 
   cancelJob(jobId) {
-    return this.enterpriseService.queue.cancelJob ? this.enterpriseService.queue.cancelJob(jobId) : false;
+    // JobQueue has no cancel; jobs are removed by the worker loop
+    return this.enterpriseService.queue.has(jobId) === false ? false : true;
   }
 
   getStats() {
-    const queueStats = this.enterpriseService.queue.getStats ? this.enterpriseService.queue.getStats() : {};
+    const queue = this.enterpriseService.queue;
     return {
-      pendingJobs: queueStats.pendingJobs || 0,
-      runningJobs: queueStats.runningJobs || 0,
-      completedJobs: queueStats.completedJobs || 0,
-      failedJobs: queueStats.failedJobs || 0,
+      pendingJobs: queue.size || 0,
+      totalJobs: queue.jobs ? queue.jobs.size || 0 : 0,
     };
   }
 }

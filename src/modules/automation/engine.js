@@ -346,9 +346,9 @@ class PipelineEngine extends EventEmitter {
       }
     }
 
-    // Update document metadata and mark as filed
+    // Update document metadata and mark as filed (versioned)
     const docId = doc.id;
-    await this.lifecycleService.repository.updateMetadata(docId, finalMetadata);
+    await this.lifecycleService.createVersion(execution.tenantId, docId, { metadata: finalMetadata });
     return { documentId: docId, filed: true };
   }
 

@@ -1,0 +1,77 @@
+{
+  "version": "1.0.0",
+  "engines": {
+    "tesseract-native": {
+      "enabled": true,
+      "priority": 10,
+      "binary": "tesseract",
+      "langs": ["eng", "ara", "fra"],
+      "timeoutMs": 120000,
+      "options": {
+        "psm": 3,
+        "oem": 1,
+        "dpi": 300
+      }
+    },
+    "tesseract.js": {
+      "enabled": true,
+      "priority": 20,
+      "module": "tesseract.js",
+      "langs": ["eng", "ara", "fra"],
+      "timeoutMs": 180000,
+      "options": {
+        "logger": "none"
+      }
+    },
+    "paddleocr": {
+      "enabled": false,
+      "priority": 30,
+      "module": "paddleocr",
+      "langs": ["en", "ar", "fr"],
+      "timeoutMs": 180000,
+      "options": {
+        "use_angle_cls": true,
+        "lang": "en",
+        "det": true,
+        "rec": true
+      }
+    },
+    "easyocr": {
+      "enabled": false,
+      "priority": 40,
+      "module": "easyocr",
+      "langs": ["en", "ar", "fr"],
+      "timeoutMs": 180000,
+      "options": {}
+    },
+    "commercial": {
+      "enabled": false,
+      "priority": 5,
+      "module": "custom",
+      "langs": ["eng", "ara", "fra"],
+      "timeoutMs": 60000,
+      "options": {
+        "endpoint": "",
+        "apiKey": ""
+      }
+    }
+  },
+  "defaults": {
+    "engine": "tesseract-native",
+    "fallback": "tesseract.js",
+    "language": "eng",
+    "dpi": 300
+  },
+  "language_packs": {
+    "offline_dir": "./packs/languages",
+    "eng": "eng.traineddata",
+    "ara": "ara.traineddata",
+    "fra": "fra.traineddata"
+  },
+  "performance": {
+    "max_concurrent_jobs": 4,
+    "max_workers_per_lang": 2,
+    "worker_memory_limit_mb": 1024,
+    "ocr_timeout_seconds": 120
+  }
+}

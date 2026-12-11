@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
+const { createEngine } = require("../engines/factory");
 
 /**
  * Import documents from a directory (recursive).

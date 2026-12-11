@@ -64,8 +64,11 @@ function registerWebhookEndpoint(data) {
   endpoints.set(ep.id, ep);
   return ep;
 }
-function addDeliveryRecord(endpoint, record) {
+function addDeliveryRecord(endpointRef, record) {
+  const endpoint = typeof endpointRef === "string" ? getWebhookEndpoint(endpointRef) : endpointRef;
+  if (!endpoint) throw new Error(`Webhook endpoint ${endpointRef} not found`);
   endpoint.deliveryHistory.set(record.eventId || record.id, record);
+  return record;
 }
 
 function getDeliveryRecord(endpointId, eventId) {

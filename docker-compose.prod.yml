@@ -1,0 +1,143 @@
+# =============================================================================
+# Multilingual OCR Service — Enterprise Docker Compose (Production)
+# Services: api, ocr-worker, queue (redis), metadata-db (postgres), prometheus
+# Run: docker compose -f docker-compose.prod.yml up -d --build
+# =============================================================================
+version: "3.8"
+
+services:
+  # --- API layer (stateless, scales horizontally) -----------------------------
+  ocr-api:
+    build:
+      context: ..
+      dockerfile: src/Dockerfile.prod
+      args:
+        - OCR_LANGS=eng ara fra
+    image: multilingual-ocr-api:${IMAGE_TAG:-1.0.0}
+    container_name: ocr-api
+    restart: unless-stopped
+    user: ocr
+    depends_on:
+      - ocr-worker
+    ports:
+      - "5001:5001"
+    environment:
+      - NODE_ENV=production
+      - PORT=5001
+      - DATABASE_URL=${DATABASE_URL:-postgres://ocruser:ocrpass@metadata-db:5432/ocrdb}
+      - REDIS_URL=${REDIS_URL:-redis://queue:6379}
+      - API_KEYS=${API_KEYS:-changeme-production-key}
+      - OAUTH_ISSUER=${OAUTH_ISSUER:-https://auth.local/realms/ocr}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - MAX_FILE_SIZE=${MAX_FILE_SIZE:-10485760}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - ocr-uploads:/app/uploads
+      - ocr-logs:/app/logs
+      - ocr-config:/app/config
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "com.docker.compose.project=ocr-platform"
+
+  # --- Background OCR worker(s) ------------------------------------------------
+  ocr-worker:
+    build:
+      context: ..
+      dockerfile: src/Dockerfile.prod
+      args:
+        - OCR_LANGS=eng ara fra
+    image: multilingual-ocr-worker:${IMAGE_TAG:-1.0.0}
+    container_name: ocr-worker
+    restart: unless-stopped
+    user: ocr
+    depends_on:
+      - queue
+      - metadata-db
+    environment:
+      - NODE_ENV=production
+      - PORT=0   # workers do not serve HTTP
+      - DATABASE_URL=${DATABASE_URL:-postgres://ocruser:ocrpass@metadata-db:5432/ocrdb}
+      - REDIS_URL=${REDIS_URL:-redis://queue:6379}
+      - WORKER_ID=worker-1
+      - MAX_CONCURRENT_JOBS=${MAX_CONCURRENT_JOBS:-4}
+      - MAX_WORKERS_PER_LANG=${MAX_WORKERS_PER_LANG:-4}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - ocr-uploads:/app/uploads
+      - ocr-logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "ps aux | grep -q '[n]ode app.js' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "com.docker.compose.project=ocr-platform"
+
+  # --- Redis (job queue / backpressure / idempotency) ---------------------------
+  queue:
+    image: redis:7-alpine
+    container_name: ocr-queue
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory-policy allkeys-lru
+    volumes:
+      - ocr-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    labels:
+      - "com.docker.compose.project=ocr-platform"
+
+  # --- PostgreSQL (metadata, document versions, retention, audit) ----------------
+  metadata-db:
+    image: postgres:15-alpine
+    container_name: ocr-metadata-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=ocruser
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-ocrpass}
+      - POSTGRES_DB=ocrdb
+    volumes:
+      - ocr-db:/var/lib/postgresql/data
+      - ./src/modules/document-repository/migrations:/docker-entrypoint-initdb.d/01-schema:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ocruser -d ocrdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "com.docker.compose.project=ocr-platform"
+
+  # --- Prometheus (metrics scraping) -------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.50.0
+    container_name: ocr-prometheus
+    restart: unless-stopped
+    command: --config.file=/etc/prometheus/prometheus.yml
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ocr-prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    labels:
+      - "com.docker.compose.project=ocr-platform"
+
+volumes:
+  ocr-uploads:
+  ocr-logs:
+  ocr-config:
+  ocr-redis:
+  ocr-db:
+  ocr-prometheus-data:

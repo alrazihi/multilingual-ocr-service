@@ -16,6 +16,13 @@ const jwt = require("jsonwebtoken");
  */
 function createAuthMiddleware(opts = {}) {
   const apiKeys = opts.apiKeys || {};
+  // Fallback to env API_KEYS (comma-separated, key -> "default" tenant)
+  if (Object.keys(apiKeys).length === 0 && process.env.API_KEYS) {
+    process.env.API_KEYS.split(",").forEach((k) => {
+      const trimmed = k.trim();
+      if (trimmed) apiKeys[trimmed] = "default";
+    });
+  }
   const oidc = opts.oidc || null;
 
   if (oidc) {
