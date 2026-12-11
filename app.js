@@ -509,15 +509,58 @@ const { PipelineEngine } = require("./src/modules/automation/engine");
 const automationEngine = new PipelineEngine({});
 setEngine(automationEngine);
 
+// Require domain singletons (needed by loadAll and the write-through boundary).
+const documentRepoModule = require("./src/modules/document-repository/http-adapter");
+const reviewWorkstation = require("./src/modules/review-workstation");
+
+// SQLite persistence (enabled via PERSISTENCE_ENABLED=true or DATABASE_PATH)
+// When PERSISTENCE_REQUIRED=true, startup fails hard if the DB cannot be opened/restored.
+let persistenceManager = null;
+const requirePersistence = process.env.PERSISTENCE_REQUIRED === "true";
+try {
+  const { createPersistenceManager } = require("./src/modules/persistence");
+  persistenceManager = createPersistenceManager({ requirePersistence });
+  persistenceManager.open();
+  // Load state on startup (no-op for NullPersistenceManager)
+  persistenceManager.loadAll({
+    repository: documentRepoModule.repository,
+    workflow: reviewWorkstation.workflow,
+    correctionStore: reviewWorkstation.store,
+    auditTrail: reviewWorkstation.audit,
+  });
+} catch (e) {
+  if (requirePersistence) {
+    console.error("Persistence initialization FAILED (required):", e.message);
+    throw e;
+  }
+  console.warn("Persistence initialization skipped:", e.message);
+}
+
+// Write-through persistence: flush state durably before mutation responses are sent.
+// Mounted before routes so res.send/res.json are patched first. Reads (GET/HEAD)
+// and NullPersistenceManager are unaffected.
+const { createWriteThroughMiddleware } = require("./src/modules/persistence/write-through");
+let durabilityMiddleware = null;
+if (persistenceManager) {
+  durabilityMiddleware = createWriteThroughMiddleware({
+    persistenceManager,
+    repository: documentRepoModule.repository,
+    workflow: reviewWorkstation.workflow,
+    correctionStore: reviewWorkstation.store,
+    auditTrail: reviewWorkstation.audit,
+  });
+  app.use(durabilityMiddleware);
+}
+
+// Mount routes (preserve original precedence order).
 app.use("/api/v1", automationRouter);
 
 // Mount Document Repository routes under /api/v1
-const documentRepoModule = require("./src/modules/document-repository/http-adapter");
 app.use("/api/v1", documentRepoModule.router);
 
 // Mount Review Workstation routes under /api/v1
-const reviewModule = require("./src/modules/review-workstation/http-adapter");
-app.use("/api/v1", reviewModule.router);
+const reviewRouterModule = require("./src/modules/review-workstation/http-adapter");
+app.use("/api/v1", reviewRouterModule.router);
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -529,6 +572,21 @@ app.use((err, req, res, next) => {
 
 function gracefulShutdown() {
   console.log("Received shutdown signal, draining...");
+  // Persist state before closing
+  if (persistenceManager) {
+    try {
+      const revWorkstation = require("./src/modules/review-workstation");
+      persistenceManager.saveAll({
+        repository: documentRepoModule.repository,
+        workflow: revWorkstation.workflow,
+        correctionStore: revWorkstation.store,
+        auditTrail: revWorkstation.audit,
+      });
+      console.log("State persisted to SQLite");
+    } catch (e) {
+      console.error("Failed to persist state:", e.message);
+    }
+  }
   app.close(() => {
     console.log("HTTP server closed");
     if (scheduler) {
