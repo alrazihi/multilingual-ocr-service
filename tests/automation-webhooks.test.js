@@ -1,3 +1,6 @@
+process.env.API_KEYS = "default-key";
+process.env.RBAC_ASSIGNMENTS = "default-key=admin";
+
 const { describe, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const m = require("../src/modules/automation/index.js");

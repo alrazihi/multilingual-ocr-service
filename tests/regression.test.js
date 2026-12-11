@@ -1,3 +1,6 @@
+process.env.API_KEYS = "default-key";
+process.env.RBAC_ASSIGNMENTS = "default-key=admin";
+
 const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert");
 const http = require("http");

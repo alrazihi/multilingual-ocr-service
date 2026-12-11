@@ -2,6 +2,7 @@
 // Requires: process.env.API_KEYS set before module load
 
 process.env.API_KEYS = "default-key";
+process.env.RBAC_ASSIGNMENTS = "default-key=admin";
 
 // Now require modules - they will pick up the API_KEYS env var
 const http = require("http");
