@@ -147,6 +147,9 @@ const upload = multer({
   },
 });
 
+// Serve the enterprise OCR UI from public/ui/
+app.use(express.static(path.join(__dirname, "public", "ui")));
+
 let scheduler = null;
 
 function getScheduler() {
@@ -215,6 +218,11 @@ function buildOcrResponse(result, lang, arabicOptions = {}) {
 const api = { runOcr, extractPdfText, getScheduler, buildOcrResponse, preprocessImage };
 
 app.get("/", (req, res) => {
+  res.type("text/html").send(fs.readFileSync(path.join(__dirname, "public", "ui", "index.html")));
+});
+
+// Legacy frontend form (still available)
+app.get("/legacy-form", (req, res) => {
   res.type("text/html").send(fs.readFileSync(path.join(__dirname, "views", "index.ejs")));
 });
 

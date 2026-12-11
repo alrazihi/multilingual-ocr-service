@@ -447,7 +447,7 @@ describe("OCR Service Regression Tests", () => {
       });
       assert.strictEqual(res.status, 200);
       assert.ok(res.headers["content-type"]?.includes("text/html"), "Root should serve HTML");
-      assert.ok(res.body.includes("ocrForm"), "Root should contain the OCR form");
+      assert.ok(res.body.includes("Enterprise OCR Workspace"), "Root should contain Enterprise OCR Workspace");
     });
 
     it("/api returns service discovery JSON", async () => {
