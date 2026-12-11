@@ -36,6 +36,26 @@ Review state transitions:
 - **No secrets or credentials** logged or stored in SQLite.
 - **PERSISTENCE_REQUIRED=true**: when this is set, the service will abort startup if the database cannot be opened, ensuring production does not silently run in in-memory mode and lose data on restart.
 
-## Vulnerability Reporting
+## Write-Through Persistence Security
+
+The write-through persistence layer (`src/modules/persistence/write-through.js`) flushes
+all domain state to SQLite on every mutation request (POST/PUT/PATCH/DELETE). Security
+implications:
+
+- **Authorization unchanged**: The middleware runs after authentication and RBAC checks;
+  unauthorized mutations never reach `saveAll`.
+- **Failure → 500, not silent**: If `saveAll` fails (DB unavailable, constraint violation,
+  disk full), the client receives HTTP 500 and the original success payload is suppressed —
+  no false "success" while data is unpersisted.
+- **No new secrets stored**: Audit entries record action/user/timestamp only. No API keys,
+  tokens, or credentials are written to SQLite.
+- **GET/HEAD not flushed**: Read-only requests incur zero persistence overhead and no write
+  path exposure.
+- **Audit trail preserved**: All mutations produce audit entries both per-document
+  (`auditTrail` map inside `documents.data`) and globally (`audit_log` table), ensuring
+  complete mutation history survives restarts.
+
+## Data Protection
+
 
 Report security issues at https://github.com/Kilo-Org/kilocode/issues

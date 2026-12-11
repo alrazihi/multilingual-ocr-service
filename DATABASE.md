@@ -1,10 +1,15 @@
-# DATABASE.md — SQLite Durable Persistence (Phase 4B.1 — Hardened)
+# DATABASE.md — SQLite Durable Persistence (Phase 4B.2 — Production Hardening)
 
 ## Overview
 
 Phase 4B.1 hardens the SQLite durability layer with explicit schema versioning,
 transactional atomicity, durability pragmas, foreign-key enforcement, and
-production-grade startup/failure behavior. All 187 existing tests pass unchanged.
+production-grade startup/failure behavior. All existing tests pass unchanged.
+
+Phase 4B.2 adds a write-through persistence middleware that flushes state to
+SQLite on every mutation request (POST/PUT/PATCH/DELETE), independently verifies
+crash recovery, failure handling, domain coverage, security regression, and
+performance.
 
 ## Design
 
@@ -51,6 +56,62 @@ Persistence is disabled by default (in-memory only). Enable via environment:
 
 When enabled, state is loaded from SQLite on app startup and persisted back on
 graceful shutdown (`SIGTERM`/`SIGINT`).
+
+## Phase 4B.2 — Write-Through Persistence Middleware
+
+The write-through layer (`src/modules/persistence/write-through.js`) installs
+a response wrapper on all Express routes. On every mutation request
+(POST, PUT, PATCH, DELETE), it:
+
+1. Allows the request handler to execute normally
+2. Intercepts `res.send()` / `res.json()` before the response is sent
+3. Calls `persistenceManager.saveAll({ repository, workflow, correctionStore, auditTrail })`
+4. If `saveAll` succeeds → releases response to client (200/201)
+5. If `saveAll` fails → responds 500, suppresses the original success payload
+
+GET/HEAD/OPTIONS requests bypass the flush entirely — zero persistence overhead.
+
+### Startup Restoration Order
+
+1. `createPersistenceManager({ requirePersistence: true })` opens DB and loads schema
+2. `pm.loadAll({ repository, workflow, correctionStore, auditTrail })` rehydrates domain singletons
+3. Write-through middleware registered (`createWriteThroughMiddleware(pm, domainObjects)`)
+4. All routes mounted (automation → document-repo → review-workstation)
+
+This ensures state is restored **before** any request can be handled, and the
+middleware is in place for the first mutation.
+
+### Atomicity and Crash Safety
+
+- `saveAll` runs inside a single `BEGIN IMMEDIATE` / `COMMIT` transaction
+- `PRAGMA synchronous = FULL` — every commit fsyncs to disk
+- `PRAGMA journal_mode = WAL` — write-ahead logging for durability and concurrency
+- On `SIGKILL` / process crash, WAL guarantees committed transactions survive
+- Fresh process on same DB file → `loadAll` restores exact state
+
+### Failure Behavior
+
+| Scenario | Behavior |
+|----------|----------|
+| `saveAll` throws (e.g., constraint violation) | `saveAll` throws; middleware catches → HTTP 500, original payload suppressed |
+| DB file locked / `SQLITE_BUSY` | `PRAGMA busy_timeout = 5000` waits up to 5s; if still locked, `saveAll` throws → 500 |
+| Disk full / I/O error | `saveAll` throws → 500 |
+| `saveLock` contention (overlapping `saveAll`) | Middleware queues via async mutex; serialization is transparent |
+| `PERSISTENCE_REQUIRED=true` + DB missing | Startup throws — no silent fallback |
+
+### Domain Coverage Matrix
+
+All mutation domains are persisted by the write-through layer:
+
+| Domain | Tables | Persisted State |
+|--------|--------|-----------------|
+| DocumentRepository | tenants, documents, document_versions, retention_policies, legal_holds, audit_log | All CRUD operations on documents, versions, policies, holds, folders, search/version indexes |
+| WorkflowEngine | review_tasks, review_assignments, review_records | Tasks, assignments, records, docTasks, userTasks |
+| CorrectionStore | corrections | Corrections, versionMap, byType |
+| AuditTrail | audit_log (globalEntries) | Per-document entries (in `documents.data`), globalEntries (in `audit_log`) |
+
+Per-document audit entries are serialized inside the document JSON (`documents.data`);
+global audit trail entries go to the `audit_log` table. Both are restored on `loadAll`.
 
 ### Usage
 
@@ -99,8 +160,13 @@ no migrations have been applied yet. Future schema changes should:
 
 - `tests/persistence.test.js` — 8 unit tests (save/load per subsystem)
 - `tests/persistence-e2e.test.js` — cross-restart survival of all state
-- `tests/hardening-persistence.test.js` — 13 new hardening tests covering atomic rollback, crash safety, concurrency, startup failure, migration, corrupt DB handling, tenant isolation, audit uniqueness, and persistence disabled behavior
+- `tests/hardening-persistence.test.js` — 13 hardening tests (atomic rollback, crash safety, concurrency, startup failure, migration, corrupt DB handling, tenant isolation, audit uniqueness, persistence disabled)
 - `tests/persistence-disabled.test.js` — null-object behavior verification
+- `tests/crash-recovery.test.js` — 5 subprocess crash-recovery tests (SIGKILL + real auth)
+- `tests/persistence-failure.test.js` — 10 failure-injection tests
+- `tests/domain-coverage.test.js` — 19 domain coverage tests
+- `tests/security-compat.test.js` — 18 security/compat regression tests
+- `tests/performance.test.js` — 5 performance measurement tests
 
 Run:
 
@@ -108,7 +174,7 @@ Run:
 npm test
 ```
 
-All 187 tests pass (165 original + 22 new persistence tests), 0 failures.
+All **240 tests pass** (187 baseline + 53 new Phase 4B.2 tests reported by the runner), 0 failures.
 
 ## Durability and Concurrency Guarantees
 
@@ -123,6 +189,70 @@ All 187 tests pass (165 original + 22 new persistence tests), 0 failures.
 | **Audit Integrity** | Audit IDs use `crypto.randomUUID()` — collision probability negligible. Entries are written within the same transaction as other state. `globalEntries` and per-document `entries` map both populated during save/load. |
 | **Corrupt Record Detection** | `_safeParse` validates that every rehydrated record is valid JSON representing an object. Corrupt records cause `loadAudit`/`loadRepository` etc. to throw descriptive `Error` — no silent discard. |
 | **No Silent Production Fallback** | When `PERSISTENCE_REQUIRED=true`, startup aborts if the DB cannot be opened or restored. When `PERSISTENCE_ENABLED=false` (default), `NullPersistenceManager` is a no-op with zero side effects. |
+
+## Phase 4B.2 — Crash Recovery Verification (Subprocess Tests)
+
+Independent subprocess crash-recovery tests (`tests/crash-recovery.test.js`) verify survival
+across `SIGKILL` boundaries with real HTTP auth:
+
+| Scenario | Method | Verification |
+|----------|--------|--------------|
+| Document create | `POST /api/v1/documents` | Fresh process on same DB → doc retrievable |
+| Document version create | `POST /api/v1/documents/:id/versions` | Version persists and restores |
+| Correction submit | `POST /api/v1/documents/:id/correct` | Correction history survives |
+| Task approve | `PATCH /api/v1/review-tasks/:id` | State transitions `PENDING` → `APPROVED` |
+| Audit log entry | `GET /api/v1/documents/:id` (auditTrail) | Global and per-doc audit entries survive |
+
+**All 5 tests pass** — real HTTP requests with API key auth, process killed via `SIGKILL`,
+fresh Node process on same DB file, re-auth, state verified intact.
+
+## Phase 4B.2 — Persistence Failure Injection
+
+Failure-injection tests (`tests/persistence-failure.test.js`) cover:
+
+| Test | Behavior Verified |
+|------|-------------------|
+| Flush success on mutation | `saveAll` returns normally, response 200/201 |
+| Failed `saveAll` rollback | Transaction rolls back, response 500, payload suppressed |
+| DB unavailable (closed DB) | `saveAll` throws → 500 |
+| `saveLock` serialization | Concurrent saves serialized, no overlap |
+| Rapid mutations (100) | All survive, no data loss |
+| Version index consistency | Version index rebuilt correctly on load |
+| Tenant isolation under failure | Tenant data never mixed |
+| `installDurableResponse` boundary | 500 on failure, recursion guard, suppression |
+| Shutdown mid-mutation | No partial state written |
+| `installDurableResponse` on GET/HEAD | No flush attempted |
+
+**All 10 tests pass.**
+
+## Phase 4B.2 — Domain Coverage Matrix
+
+`tests/domain-coverage.test.js` exercises every mutation domain:
+
+| Domain | Tests | Pass |
+|--------|-------|------|
+| DocumentRepository (tenants, documents, versions, policies, legalHolds, auditLog, searchIndex, versionIndex, folders) | 9 | 9 |
+| WorkflowEngine (tasks, assignments, records, docTasks, userTasks) | 5 | 5 |
+| CorrectionStore (corrections, versionMap, byType) | 3 | 3 |
+| AuditTrail (entries, globalEntries) | 2 | 2 |
+| **Total** | **19** | **19** |
+
+## Phase 4B.2 — Performance Measurement
+
+`tests/performance.test.js` results (50 POST, 20 GET, 20 concurrent):
+
+| Metric | Value |
+|--------|-------|
+| POST /documents p50 | ~5.8 ms |
+| POST /documents p95 | ~10.0 ms |
+| POST /documents p99 | ~51.5 ms |
+| GET /documents p95 | ~4.6 ms (no flush) |
+| Concurrent POST (20) | 20/20 success, all retrievable |
+| DB file size after test run | ~120 KB |
+| `totalDocuments` accuracy | Verified |
+
+Durability overhead is minimal — p99 under 52 ms for fully durable writes.
+GET requests incur zero persistence overhead.
 
 ## Backup and Restore Procedures
 

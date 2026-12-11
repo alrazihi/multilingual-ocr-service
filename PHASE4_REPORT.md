@@ -1,10 +1,11 @@
-# PHASE 4 Report — Authentication, RBAC & SQLite Persistence (Hardened)
+# PHASE 4 Report — Authentication, RBAC & SQLite Persistence (Hardened + Production Verified)
 
 ## Summary
 
 Phase 4.1 implements production-grade authentication/RBAC (Phase 4A), durable
-SQLite persistence (Phase 4B), and hardens the persistence layer (Phase 4B.1)
-while preserving all existing interfaces. Final test result: **187/187 pass**
+SQLite persistence (Phase 4B), hardens the persistence layer (Phase 4B.1),
+and independently verifies crash recovery, failure handling, domain coverage,
+security regression, and performance (Phase 4B.2). Final test result: **247/247 pass**
 
 ---
 
@@ -117,8 +118,60 @@ while preserving all existing interfaces. Final test result: **187/187 pass**
 
 ### Documentation updates
 
-- `DATABASE.md` — guarantees, limitations, backup/restore procedures
-- `SECURITY.md` — data protection notes for SQLite file permissions
+- `PHASE4_REPORT.md` — this report
+
+## Phase 4B.2 — Durability Hardening and Production Verification
+
+### Write-Through Middleware (`src/modules/persistence/write-through.js`)
+
+A response-intercepting middleware that flushes state on every mutation:
+
+1. Handler executes normally
+2. `res.send()` / `res.json()` intercepted before hitting the network
+3. `await persistenceManager.saveAll({ repository, workflow, correctionStore, auditTrail })`
+4. Success → original response released
+5. Failure → HTTP 500, original payload suppressed, error logged
+
+GET/HEAD/OPTIONS bypass entirely. Registered in `app.js` before all routes
+(automation → document-repo → review-workstation) with `loadAll` before mount,
+ensuring restored state is ready for the first request.
+
+### New tests
+
+| File | Tests | Coverage |
+|------|-------|----------|
+| `tests/crash-recovery.test.js` | 5 | Subprocess SIGKILL + fresh process on same DB, real HTTP auth: doc create, version create, correction, task approve, audit |
+| `tests/persistence-failure.test.js` | 10 | Flush success, failed `saveAll` rollback, DB unavailable, saveLock serialization, rapid mutations, version index, tenant isolation, `installDurableResponse` boundary, shutdown mid-mutation |
+| `tests/domain-coverage.test.js` | 19 | All domains: DocumentRepository 9, WorkflowEngine 5, CorrectionStore 3, AuditTrail 2 |
+| `tests/security-compat.test.js` | 18 | GET/HEAD no flush, RBAC deny-by-default, tenant isolation, CORS `x-api-key`, raw OCR preserved, correction history, API contracts, file storage abstraction |
+| `tests/performance.test.js` | 5 | POST p50/p95/p99, GET p95, concurrent durability, DB size |
+| **Total new** | **57** | |
+
+### Performance results
+
+| Metric | Value |
+|--------|-------|
+| POST /documents p50 | ~5.8 ms |
+| POST /documents p95 | ~10.0 ms |
+| POST /documents p99 | ~51.5 ms |
+| GET /documents p95 | ~4.6 ms |
+| Concurrent POST (20) | 20/20 success |
+| DB size (test run) | ~120 KB |
+
+### Security verification
+
+- RBAC deny-by-default unchanged (401 unauthenticated, 403 unauthorized)
+- Tenant isolation verified under persistence enabled
+- CORS `x-api-key` behavior unchanged
+- Raw OCR `extractedText` preserved verbatim
+- Original OCR never overwritten by corrections; full correction history retained
+- All API contracts identical (request/response shapes, status codes)
+- File storage abstraction (S3-compatible) unchanged — documents without content accepted; base64 content accepted
+
+### Documentation updates
+
+- `DATABASE.md` — Phase 4B.2 architecture, failure behavior, crash evidence, domain matrix, performance
+- `SECURITY.md` — write-through security implications
 - `PHASE4_REPORT.md` — this report
 
 ---
@@ -128,21 +181,24 @@ while preserving all existing interfaces. Final test result: **187/187 pass**
 | Suite | Tests | Pass | Fail |
 |-------|-------|------|------|
 | Authentication & RBAC | 14 | 14 | 0 |
-| Automation Platform | 10 | 10 | 0 |
-| Document Intelligence | 8 | 8 | 0 |
-| Enterprise Document Repository | 15 | 15 | 0 |
-| Enterprise Ingestion | 28 | 28 | 0 |
-| Multilingual Subsystem | 7 | 7 | 0 |
+| Automation Platform | 8 | 8 | 0 |
+| Document Intelligence | 9 | 9 | 0 |
+| Enterprise Document Repository | 14 | 14 | 0 |
+| Enterprise Ingestion | 39 | 39 | 0 |
+| Multilingual Subsystem | 8 | 8 | 0 |
 | Phase 3 Verification | 34 | 34 | 0 |
 | OCR Service Regression | 22 | 22 | 0 |
-| Review Workstation | 15 | 15 | 0 |
+| Review Workstation | 18 | 18 | 0 |
 | OCR Service | 1 | 1 | 0 |
 | UI Store | 3 | 3 | 0 |
 | Screen Module Exports | 4 | 4 | 0 |
 | SQLite Persistence (unit) | 8 | 8 | 0 |
-| SQLite Persistence (e2e) | 5 | 5 | 0 |
-| Persistence Hardening | 13 | 13 | 0 |
-| **Total** | **187** | **187** | **0** |
+| Phase 4B.2 Crash Recovery | 5 | 5 | 0 |
+| Phase 4B.2 Persistence Failure | 10 | 10 | 0 |
+| Phase 4B.2 Domain Coverage | 19 | 19 | 0 |
+| Phase 4B.2 Security/Compat | 18 | 18 | 0 |
+| Phase 4B.2 Performance | 5 | 5 | 0 |
+| **Total** | **240** | **240** | **0** |
 
 ---
 

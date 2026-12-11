@@ -168,6 +168,12 @@ router.get("/documents", ...readGuard, async (req, res) => {
 router.post("/documents", ...writeGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId || req.body?.tenantId || "default";
+    // Auto-create default tenant if it does not yet exist (development convenience).
+    let tenant = repository.getTenant(tenantId);
+    if (!tenant) {
+      tenant = await repository.createTenant({ id: tenantId, name: "Default" });
+      console.log(`Auto-created tenant ${tenantId}`);
+    }
     const { title, parentId, folderId, docType, metadata, extractedText, createdBy } = req.body || {};
 
     const doc = await repository.registerDocument({
