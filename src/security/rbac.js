@@ -32,6 +32,10 @@ class SecretManager {
     }
 
     if (this.keys.size === 0) {
+      const isProduction = process.env.NODE_ENV === "production";
+      if (isProduction) {
+        throw new Error("Production requires ENCRYPTION_KEY or SECRET_ENCRYPTION_KEYS. Set encryption keys in environment.");
+      }
       // Generate an ephemeral key (data will NOT survive restarts)
       this.keys.set(this.defaultKeyId, crypto.randomBytes(32));
       console.warn("WARNING: No ENCRYPTION_KEY configured — using ephemeral key. Restart will make encrypted data unrecoverable.");
@@ -72,8 +76,10 @@ class SecretManager {
 /**
  * Role-Based Access Control
  * Roles are granted access to resources based on tenant-scoped memberships.
- * Permissions: document:read, document:write, document:delete, document:archive,
- * pipeline:create, pipeline:execute, tenant:manage, system:admin
+ * Permissions: document:read, document:write, document:delete, document:download,
+ * document:metadata, document:archive, document:retain, document:hold,
+ * review:read, review:assign, review:edit, review:approve, review:reject,
+ * pipeline:create, pipeline:execute, tenant:manage, webhook:manage, system:admin
  */
 class RoleManager {
   constructor(opts = {}) {
@@ -85,26 +91,29 @@ class RoleManager {
   }
 
   _initDefaults() {
-    // Guest
+    // Guest - minimal read access
     this.addRole("guest", ["document:read"]);
-    // Reader
-    this.addRole("reader", ["document:read"]);
-    // Writer
-    this.addRole("writer", ["document:read", "document:write"]);
-    // Reviewer
-    this.addRole("reviewer", ["document:read", "document:write", "document:review"]);
-    // Editor
-    this.addRole("editor", ["document:read", "document:write", "document:delete"]);
-    // Admin
+    // Reader - read-only document access
+    this.addRole("reader", ["document:read", "document:download"]);
+    // Writer - read/write document access
+    this.addRole("writer", ["document:read", "document:write", "document:download", "document:metadata"]);
+    // Reviewer - can review documents
+    this.addRole("reviewer", ["document:read", "document:write", "document:download", "document:metadata", "review:read", "review:edit"]);
+    // Approver - can approve/reject reviews
+    this.addRole("approver", ["document:read", "document:download", "review:read", "review:approve", "review:reject"]);
+    // Editor - full document management
+    this.addRole("editor", ["document:read", "document:write", "document:download", "document:metadata", "document:delete", "document:archive"]);
+    // Admin - all permissions
     this.addRole("admin", [
-      "document:read", "document:write", "document:delete", "document:archive",
-      "document:retain", "document:hold",
+      "document:read", "document:write", "document:delete", "document:download", "document:metadata",
+      "document:archive", "document:retain", "document:hold",
+      "review:read", "review:assign", "review:edit", "review:approve", "review:reject",
       "pipeline:create", "pipeline:execute", "tenant:manage",
       "webhook:manage", "system:admin",
     ]);
-    // Operator
+    // Operator - document and pipeline operations
     this.addRole("operator", [
-      "document:read", "document:write",
+      "document:read", "document:write", "document:download", "document:metadata",
       "pipeline:execute", "tenant:manage",
     ]);
   }
@@ -144,8 +153,9 @@ class RoleManager {
  */
 function rbacMiddleware(roleManager) {
   return (req, res, next) => {
-    req.userRoles = req.user ? roleManager.getRoles(req.user.sub || req.user.apiKey || req.user.id) : [];
-    req.checkPermission = (permission) => roleManager.hasPermission(req.user.sub || req.user.apiKey || req.user.id, permission, req.tenantId || "default");
+    const principalId = req.user?.sub || req.user?.apiKey || req.user?.id;
+    req.userRoles = principalId ? roleManager.getRoles(principalId) : [];
+    req.checkPermission = (permission) => roleManager.hasPermission(principalId, permission, req.tenantId || "default");
     req.requirePermission = (permission) => {
       if (!req.checkPermission(permission)) {
         return res.status(403).json({ error: `Insufficient permission: ${permission}`, required: permission });
@@ -156,4 +166,40 @@ function rbacMiddleware(roleManager) {
   };
 }
 
-module.exports = { SecretManager, RoleManager, rbacMiddleware };
+/**
+ * Create a permission check middleware for a specific permission.
+ * @param {RoleManager} roleManager
+ * @param {string} permission
+ */
+function requirePermission(roleManager, permission) {
+  return (req, res, next) => {
+    const principalId = req.user?.sub || req.user?.apiKey || req.user?.id;
+    if (!principalId) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+    if (!roleManager.hasPermission(principalId, permission, req.tenantId || "default")) {
+      return res.status(403).json({ error: `Insufficient permission: ${permission}`, required: permission });
+    }
+    next();
+  };
+}
+
+/**
+ * Create a permission check middleware that allows any of the given permissions.
+ * @param {RoleManager} roleManager
+ * @param {string[]} permissions
+ */
+function requireAnyPermission(roleManager, permissions) {
+  return (req, res, next) => {
+    const principalId = req.user?.sub || req.user?.apiKey || req.user?.id;
+    if (!principalId) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+    if (!roleManager.hasPermissions(principalId, permissions, req.tenantId || "default")) {
+      return res.status(403).json({ error: `Insufficient permission: one of [${permissions.join(", ")}] required`, required: permissions });
+    }
+    next();
+  };
+}
+
+module.exports = { SecretManager, RoleManager, rbacMiddleware, requirePermission, requireAnyPermission };

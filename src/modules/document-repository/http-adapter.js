@@ -4,7 +4,12 @@
  * @module modules/document-repository/http-adapter
  */
 const express = require("express");
-const { createAuthMiddleware } = require("../automation/auth");
+const {
+  createSharedAuthMiddleware,
+  rbacMiddleware,
+  requirePerm,
+  perms,
+} = require("../../security/middleware");
 const {
   DocumentRepository,
   DOCUMENT_STATUS,
@@ -23,9 +28,16 @@ const {
 
 // Single shared repository instance (in-memory for now; can be swapped for persistent backend)
 const repository = new DocumentRepository({});
-const authMiddleware = createAuthMiddleware({});
+const authMiddleware = createSharedAuthMiddleware();
 
 const router = express.Router();
+
+// Route guard middleware chain: auth -> rbac -> permission guard
+const readGuard = [authMiddleware, rbacMiddleware(), requirePerm(perms.DOC_READ)];
+const writeGuard = [authMiddleware, rbacMiddleware(), requirePerm(perms.DOC_WRITE)];
+const deleteGuard = [authMiddleware, rbacMiddleware(), requirePerm(perms.DOC_DELETE)];
+const downloadGuard = [authMiddleware, rbacMiddleware(), requirePerm(perms.DOC_DOWNLOAD)];
+const metadataGuard = [authMiddleware, rbacMiddleware(), requirePerm(perms.DOC_METADATA)];
 
 /**
  * Helper: format a DocumentRecord into a lightweight DTO for API responses.
@@ -57,7 +69,7 @@ function formatDocument(doc) {
  * Repository-level statistics (doc counts per status, per tenant, retention/legal hold).
  * Placed before /documents/:id to avoid Express matching "stats" as an :id parameter.
  */
-router.get("/documents/stats", authMiddleware, async (req, res) => {
+router.get("/documents/stats", ...readGuard, async (req, res) => {
   try {
     // Compute stats from the in-memory repository
     const tenants = repository.listTenants();
@@ -96,7 +108,7 @@ router.get("/documents/stats", authMiddleware, async (req, res) => {
  * GET /api/v1/documents
  * List documents with pagination, status filtering, metadata filtering.
  */
-router.get("/documents", authMiddleware, async (req, res) => {
+router.get("/documents", ...readGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId || "default";
     const page = Math.max(1, parseInt(req.query.page || "1", 10));
@@ -153,7 +165,7 @@ router.get("/documents", authMiddleware, async (req, res) => {
  * POST /api/v1/documents
  * Register a new document (requires tenantId in body or auth).
  */
-router.post("/documents", authMiddleware, async (req, res) => {
+router.post("/documents", ...writeGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId || req.body?.tenantId || "default";
     const { title, parentId, folderId, docType, metadata, extractedText, createdBy } = req.body || {};
@@ -180,7 +192,7 @@ router.post("/documents", authMiddleware, async (req, res) => {
  * GET /api/v1/documents/:id
  * Get full document metadata, OCR status, versions, and audit trail.
  */
-router.get("/documents/:id", authMiddleware, async (req, res) => {
+router.get("/documents/:id", ...readGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -212,7 +224,7 @@ router.get("/documents/:id", authMiddleware, async (req, res) => {
  * GET /api/v1/documents/:id/content
  * Get document original content (binary data if stored as base64).
  */
-router.get("/documents/:id/content", authMiddleware, async (req, res) => {
+router.get("/documents/:id/content", ...downloadGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -251,7 +263,7 @@ router.get("/documents/:id/content", authMiddleware, async (req, res) => {
  * GET /api/v1/documents/:id/metadata
  * Get document metadata key-value map.
  */
-router.get("/documents/:id/metadata", authMiddleware, async (req, res) => {
+router.get("/documents/:id/metadata", ...readGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -268,7 +280,7 @@ router.get("/documents/:id/metadata", authMiddleware, async (req, res) => {
  * PATCH /api/v1/documents/:id/metadata
  * Update document metadata with optional schema validation.
  */
-router.patch("/documents/:id/metadata", authMiddleware, async (req, res) => {
+router.patch("/documents/:id/metadata", ...metadataGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -319,7 +331,7 @@ router.patch("/documents/:id/metadata", authMiddleware, async (req, res) => {
  * GET /api/v1/documents/:id/versions
  * Get all versions of a document.
  */
-router.get("/documents/:id/versions", authMiddleware, async (req, res) => {
+router.get("/documents/:id/versions", ...readGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -338,7 +350,7 @@ router.get("/documents/:id/versions", authMiddleware, async (req, res) => {
  * Soft-delete a document (marks as DELETED, preserves original content and audit trail).
  * Requires tenant isolation check via auth middleware.
  */
-router.delete("/documents/:id", authMiddleware, async (req, res) => {
+router.delete("/documents/:id", ...deleteGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -361,7 +373,7 @@ router.delete("/documents/:id", authMiddleware, async (req, res) => {
  * Create a review task for this document.
  * Routes to appropriate review state based on OCR confidence and configured thresholds.
  */
-router.post("/documents/:id/verify", authMiddleware, async (req, res) => {
+router.post("/documents/:id/verify", ...writeGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);
@@ -439,7 +451,7 @@ router.post("/documents/:id/verify", authMiddleware, async (req, res) => {
  * Submit a correction (versioned, preserves original OCR).
  * Correction is stored with linkage to original document and OCR version.
  */
-router.post("/documents/:id/correct", authMiddleware, async (req, res) => {
+router.post("/documents/:id/correct", ...writeGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const doc = repository.getDocument(tenantId, req.params.id);

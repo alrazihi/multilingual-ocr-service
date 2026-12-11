@@ -4,7 +4,12 @@
  * @module modules/review-workstation/http-adapter
  */
 const express = require("express");
-const { createAuthMiddleware } = require("../automation/auth");
+const {
+  createSharedAuthMiddleware,
+  rbacMiddleware,
+  requirePerm,
+  perms,
+} = require("../../security/middleware");
 const {
   workflow,
   WorkflowEngine,
@@ -25,8 +30,16 @@ const {
 
 const router = express.Router();
 
-// Auth middleware (API key or Bearer token)
-const authMiddleware = createAuthMiddleware({});
+// Auth middleware (API key or Bearer token) with RBAC
+const authMiddleware = createSharedAuthMiddleware();
+const rbac = rbacMiddleware();
+
+// Route guard middleware chains
+const readGuard = [authMiddleware, rbac, requirePerm(perms.REVIEW_READ)];
+const assignGuard = [authMiddleware, rbac, requirePerm(perms.REVIEW_ASSIGN)];
+const editGuard = [authMiddleware, rbac, requirePerm(perms.REVIEW_EDIT)];
+const approveGuard = [authMiddleware, rbac, requirePerm(perms.REVIEW_APPROVE)];
+const rejectGuard = [authMiddleware, rbac, requirePerm(perms.REVIEW_REJECT)];
 
 /**
  * Helper: format a ReviewTask for API response.
@@ -53,7 +66,7 @@ function formatTask(task, document = null) {
  * GET /api/v1/review-tasks
  * List review tasks with filters: status, assignedTo, documentId, tenantId (from auth)
  */
-router.get("/review-tasks", authMiddleware, async (req, res) => {
+router.get("/review-tasks", ...readGuard, async (req, res) => {
   try {
     const tenantId = req.tenantId;
     const status = req.query.status || null;
@@ -89,10 +102,35 @@ router.get("/review-tasks", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /api/v1/review-tasks/stats
+ * Get review queue statistics.
+ */
+router.get("/review-tasks/stats", ...readGuard, async (req, res) => {
+  try {
+    const tasks = Array.from(workflow.tasks.values());
+    const byState = {};
+    for (const task of tasks) {
+      byState[task.state] = (byState[task.state] || 0) + 1;
+    }
+
+    const pending = byState[REVIEW_STATES.PENDING] || 0;
+    const inProgress = byState[REVIEW_STATES.IN_PROGRESS] || 0;
+    const approved = byState[REVIEW_STATES.APPROVED] || 0;
+    const rejected = byState[REVIEW_STATES.REJECTED] || 0;
+    const completed = byState[REVIEW_STATES.COMPLETED] || 0;
+
+    res.json({ total: tasks.length, byState, pending, inProgress, approved, rejected, completed });
+  } catch (err) {
+    console.error("Review-tasks stats error:", err.message);
+    res.status(500).json({ error: "Failed to get stats", details: err.message });
+  }
+});
+
+/**
  * GET /api/v1/review-tasks/:id
  * Get a single review task with document details, corrections, and history.
  */
-router.get("/review-tasks/:id", authMiddleware, async (req, res) => {
+router.get("/review-tasks/:id", ...readGuard, async (req, res) => {
   try {
     const task = workflow.getTask(req.params.id);
     if (!task) return res.status(404).json({ error: "Review task not found" });
@@ -132,7 +170,7 @@ router.get("/review-tasks/:id", authMiddleware, async (req, res) => {
  * Create a new review task for a document.
  * Body: { documentId, reviewer?, assignedTo? }
  */
-router.post("/review-tasks", authMiddleware, async (req, res) => {
+router.post("/review-tasks", ...assignGuard, async (req, res) => {
   try {
     const { documentId, reviewer, assignedTo } = req.body || {};
     if (!documentId) return res.status(400).json({ error: "documentId required" });
@@ -168,7 +206,7 @@ router.post("/review-tasks", authMiddleware, async (req, res) => {
  * PATCH /api/v1/review-tasks/:id
  * Update a review task (assign, start, add note, correct, reassign).
  */
-router.patch("/review-tasks/:id", authMiddleware, async (req, res) => {
+router.patch("/review-tasks/:id", ...editGuard, async (req, res) => {
   try {
     const task = workflow.getTask(req.params.id);
     if (!task) return res.status(404).json({ error: "Review task not found" });
@@ -233,7 +271,7 @@ router.patch("/review-tasks/:id", authMiddleware, async (req, res) => {
  * POST /api/v1/review-tasks/:id/approve
  * Approve a review task.
  */
-router.post("/review-tasks/:id/approve", authMiddleware, async (req, res) => {
+router.post("/review-tasks/:id/approve", ...approveGuard, async (req, res) => {
   try {
     const task = workflow.getTask(req.params.id);
     if (!task) return res.status(404).json({ error: "Review task not found" });
@@ -252,7 +290,7 @@ router.post("/review-tasks/:id/approve", authMiddleware, async (req, res) => {
  * POST /api/v1/review-tasks/:id/reject
  * Reject a review task (send back for revision).
  */
-router.post("/review-tasks/:id/reject", authMiddleware, async (req, res) => {
+router.post("/review-tasks/:id/reject", ...rejectGuard, async (req, res) => {
   try {
     const task = workflow.getTask(req.params.id);
     if (!task) return res.status(404).json({ error: "Review task not found" });
@@ -269,30 +307,4 @@ router.post("/review-tasks/:id/reject", authMiddleware, async (req, res) => {
     res.status(400).json({ error: err.message || "Failed to reject task" });
   }
 });
-
-/**
- * GET /api/v1/review-tasks/stats
- * Get review queue statistics.
- */
-router.get("/review-tasks/stats", authMiddleware, async (req, res) => {
-  try {
-    const tasks = Array.from(workflow.tasks.values());
-    const byState = {};
-    for (const task of tasks) {
-      byState[task.state] = (byState[task.state] || 0) + 1;
-    }
-
-    const pending = byState[REVIEW_STATES.PENDING] || 0;
-    const inProgress = byState[REVIEW_STATES.IN_PROGRESS] || 0;
-    const approved = byState[REVIEW_STATES.APPROVED] || 0;
-    const rejected = byState[REVIEW_STATES.REJECTED] || 0;
-    const completed = byState[REVIEW_STATES.COMPLETED] || 0;
-
-    res.json({ total: tasks.length, byState, pending, inProgress, approved, rejected, completed });
-  } catch (err) {
-    console.error("Review-tasks stats error:", err.message);
-    res.status(500).json({ error: "Failed to get stats", details: err.message });
-  }
-});
-
 module.exports = { router };
