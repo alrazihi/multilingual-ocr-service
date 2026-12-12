@@ -4,7 +4,7 @@
 # =============================================================================
 
 # --- Stage 1: Build (native deps) ----------------------------------------------
-FROM node:20-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /build
 
@@ -18,7 +18,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # --- Stage 2: Runtime ---------------------------------------------------------
-FROM node:20-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 
 ARG OCR_LANGS="eng ara fra"
 ARG APP_VERSION="1.0.0"

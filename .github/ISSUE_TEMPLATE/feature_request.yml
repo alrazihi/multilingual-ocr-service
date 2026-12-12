@@ -1,0 +1,34 @@
+name: Feature request
+description: Propose a new capability or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Search existing issues first to avoid duplicates.
+  - type: textarea
+    attributes:
+      label: Problem / motivation
+      description: What problem does this solve? Who benefits?
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Proposed solution
+      description: Describe the change you would like, at API/behavior level.
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    attributes:
+      label: Impact areas
+      description: |
+        Check all that apply and note risks:
+        - tenant isolation / security
+        - persistence (SQLite frozen behavior, PostgreSQL migrations)
+        - public API contract
+        - documentation
+  - type: textarea
+    attributes:
+      label: Additional context

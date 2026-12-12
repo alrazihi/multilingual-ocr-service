@@ -2,9 +2,15 @@
 
 on: [push, pull_request]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: Test (Node 24 + PostgreSQL 16)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -23,10 +29,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install
-      - run: npm test
+      - name: Install dependencies (reproducible)
+        run: npm ci
+      # Phase 4C.1 PostgreSQL suites provision disposable ocr_test_*
+      # databases against this service; roles are bootstrapped by the
+      # test harness (never dropped) and each database is dropped after.
+      # No lint step: no lint script is configured in package.json.
+      # No deploy step: this workflow never migrates or deploys anything.
+      - name: Run tests (SQLite regression + PostgreSQL suites)
+        run: npm test
         env:
-          # Phase 4C.1 PostgreSQL suites provision disposable ocr_test_*
-          # databases against this service; roles are bootstrapped by the
-          # test harness (never dropped) and each database is dropped after.
+          CI: "true"
           PHASE4C_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres

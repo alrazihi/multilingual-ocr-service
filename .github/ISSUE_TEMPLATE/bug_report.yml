@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible defect in the service
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please search existing issues first.
+        For security vulnerabilities, do NOT file a public issue — follow SECURITY.md instead.
+  - type: textarea
+    attributes:
+      label: Summary
+      description: What went wrong, in one or two sentences.
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, including request/response or test that fails.
+      value: |
+        1.
+        2.
+        3.
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Expected behavior
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Actual behavior
+      validations: { required: true }
+  - type: input
+    attributes:
+      label: Version / commit
+      description: Commit SHA or version (e.g. phase4c branch HEAD).
+      placeholder: e.g. 1435c8e
+  - type: dropdown
+    attributes:
+      label: Persistence backend
+      options:
+        - SQLite (default)
+        - PostgreSQL (opt-in, POSTGRES_ENABLED=true)
+        - In-memory (no DATABASE_PATH)
+      validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Environment
+      description: OS, Node.js version (`node --version`), PostgreSQL version if applicable. Redact secrets/tokens.
+  - type: textarea
+    attributes:
+      label: Additional context
+      description: Logs (redacted), screenshots, or related issues.

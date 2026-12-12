@@ -15,3 +15,14 @@ npm-debug.log*
 postgres-migration-report-*.json
 postgres-migration-report-*.json.sha256
 ocr_migrate_*
+# Local environment / credentials (never publish; .env.example stays tracked)
+.env
+.env.*
+!.env.example
+credentials*.json
+*.pem
+*.key
+# Logs and backups
+*.log
+backups/
+*.bak
