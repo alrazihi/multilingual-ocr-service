@@ -1,8 +1,19 @@
 {
   "name": "sowft-docucore",
   "version": "1.1.0-rc.1",
-  "description": "Sowft DocuCore - multilingual document intelligence platform for OCR, document processing, extraction, correction, review and enterprise-grade persistence",
+  "description": "Sowft DocuCore - multilingual document intelligence platform for OCR, document processing, extraction, correction, review and persistence (English, Arabic, French)",
   "main": "app.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alrazihi/multilingual-ocr-service.git"
+  },
+  "homepage": "https://github.com/alrazihi/multilingual-ocr-service#readme",
+  "bugs": {
+    "url": "https://github.com/alrazihi/multilingual-ocr-service/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node app.js",
     "test": "node --test tests/*.test.js",
@@ -10,14 +21,25 @@
     "dev": "node --watch app.js"
   },
   "keywords": [
+    "sowft-docucore",
+    "docucore",
     "ocr",
     "tesseract",
-    "multilingual",
-    "arabic",
+    "tesseract.js",
+    "multilingual-ocr",
+    "arabic-ocr",
+    "document-intelligence",
+    "document-processing",
     "english",
-    "french"
+    "arabic",
+    "french",
+    "sqlite",
+    "postgresql"
   ],
-  "author": "Towfik Alrazihi",
+  "author": {
+    "name": "Towfik Alrazihi",
+    "url": "https://github.com/alrazihi"
+  },
   "license": "PolyForm-Noncommercial-1.0.0",
   "dependencies": {
     "adm-zip": "^0.6.1",

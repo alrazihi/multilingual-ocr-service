@@ -21,6 +21,11 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `docker-compose.prod.yml` build paths corrected and the Prometheus
   service (missing config file) removed; `API_KEYS` is now a required
   compose variable with no default secret.
+- Package metadata completed for the first tagged release
+  (`v1.1.0-rc.1`): expanded `keywords`, added `repository`, `homepage`
+  and `bugs` URLs, `engines.node >=24`, and structured `author`.
+  Version remains `1.1.0-rc.1` (release candidate) — not a stable
+  release; see the known OCR limitations in `README.md`.
 
 
 ### Changed
