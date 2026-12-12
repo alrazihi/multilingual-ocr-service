@@ -217,36 +217,76 @@ describe("OCR Service Regression Tests", () => {
   });
 
   describe("PDF parse fallback/error handling", () => {
-    it("throws unavailable error when pdf-parse or file access fails", () => {
+    it("rejects with unavailable error when pdf-parse or file access fails", async () => {
       const { extractPdfText } = require("../app");
-      assert.throws(() => extractPdfText("non-existent-file.pdf"), /PDF parsing is currently unavailable/);
+      await assert.rejects(
+        () => extractPdfText("non-existent-file.pdf"),
+        /PDF parsing is currently unavailable/
+      );
     });
   });
 
   describe("OCR timeout/cancellation", () => {
-    it("passes timeout option to tesseract scheduler", async () => {
-      const originalCreateScheduler = require("tesseract.js").createScheduler;
-      let capturedTimeout;
-      const mockWorker = {
-        recognize: async () => ({ data: { text: "mock", confidence: 90, words: [] } }),
+    // runOcr contract (tesseract.js v5): a worker is created once per
+    // language via createWorker, registered with the shared scheduler,
+    // reused across calls, and each recognition is bounded by
+    // OCR_TIMEOUT_MS (env, read at app load).
+    function mockTesseract({ recognize }) {
+      const tesseract = require("tesseract.js");
+      const originals = {
+        createWorker: tesseract.createWorker,
+        createScheduler: tesseract.createScheduler,
+        timeout: process.env.OCR_TIMEOUT_MS,
+      };
+      const state = { createWorkerCalls: 0, addWorkerCalls: 0 };
+      const mockWorker = { recognize, terminate: async () => {} };
+      const mockScheduler = {
+        addWorker: () => { state.addWorkerCalls++; },
         terminate: async () => {},
       };
-      const mockScheduler = {
-        addJob: async (lang, jobFn, opts) => {
-          capturedTimeout = opts?.timeout;
-          return jobFn(mockWorker);
+      tesseract.createWorker = async () => { state.createWorkerCalls++; return mockWorker; };
+      tesseract.createScheduler = () => mockScheduler;
+      return {
+        state,
+        restore() {
+          tesseract.createWorker = originals.createWorker;
+          tesseract.createScheduler = originals.createScheduler;
+          if (originals.timeout === undefined) delete process.env.OCR_TIMEOUT_MS;
+          else process.env.OCR_TIMEOUT_MS = originals.timeout;
+          delete require.cache[require.resolve("../app")];
         },
       };
+    }
+
+    it("creates/reuses a per-language worker and returns its recognition", async () => {
+      const mock = mockTesseract({
+        recognize: async () => ({ data: { text: "mock", confidence: 90, words: [] } }),
+      });
       try {
-        require("tesseract.js").createScheduler = () => mockScheduler;
+        process.env.OCR_TIMEOUT_MS = "2000";
         delete require.cache[require.resolve("../app")];
         const { runOcr } = require("../app");
+        const data = await runOcr(Buffer.alloc(16), "eng");
+        assert.strictEqual(data.text, "mock");
         await runOcr(Buffer.alloc(16), "eng");
-        assert.ok(capturedTimeout !== undefined, "timeout option should be passed to scheduler");
-        assert.strictEqual(typeof capturedTimeout, "number", "timeout should be a number");
+        assert.strictEqual(mock.state.createWorkerCalls, 1, "worker should be created once and reused");
+        assert.strictEqual(mock.state.addWorkerCalls, 1, "worker should be registered with the scheduler once");
       } finally {
-        require("tesseract.js").createScheduler = originalCreateScheduler;
+        mock.restore();
+      }
+    });
+
+    it("rejects with a timeout error when recognition exceeds OCR_TIMEOUT_MS", async () => {
+      const mock = mockTesseract({
+        recognize: () => new Promise(() => {}), // never resolves
+      });
+      try {
+        process.env.OCR_TIMEOUT_MS = "50";
         delete require.cache[require.resolve("../app")];
+        const { runOcr } = require("../app");
+        await assert.rejects(() => runOcr(Buffer.alloc(16), "eng"), /timed out/);
+      } finally {
+        mock.restore();
       }
     });
   });

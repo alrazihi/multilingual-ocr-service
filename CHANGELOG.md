@@ -6,6 +6,20 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **OCR execution in the default entry point (`app.js`)** — two
+  pre-existing defects fixed with regression tests
+  (`tests/ocr-pipeline.test.js`, real HTTP requests):
+  image OCR returned HTTP 500 for every language because no
+  Tesseract worker was ever registered/created (and the pre-v5
+  `addJob(lang, fn)` scheduler signature was used); workers are now
+  created lazily per language, cached, serialized per worker, and
+  timed out via `OCR_TIMEOUT_MS`. PDF text extraction returned
+  empty text because `.text` was read synchronously from the
+  Promise returned by `pdf-parse`; `extractPdfText` is now async
+  and awaited by both `/ocr` handlers.
+
 ### Changed (repository organisation, branch `chore/repository-organisation`)
 
 - Documentation reorganised under `docs/` (`architecture/`, `api/`,

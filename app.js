@@ -113,10 +113,11 @@ function checkConfidenceThreshold(confidence, threshold = DEFAULT_CONFIDENCE_THR
 
 const pdfParse = require("pdf-parse");
 
-function extractPdfText(filePath) {
+async function extractPdfText(filePath) {
   try {
     const dataBuffer = fs.readFileSync(filePath);
-    const pdfData = pdfParse(dataBuffer);
+    // pdf-parse v1 returns a Promise; reading .text synchronously yielded "".
+    const pdfData = await pdfParse(dataBuffer);
     return pdfData.text || "";
   } catch (err) {
     console.error("PDF parsing error:", err.message);
@@ -159,11 +160,46 @@ function getScheduler() {
   return scheduler;
 }
 
-async function runOcr(buffer, lang = "eng") {
-  const sched = getScheduler();
-  const { data } = await sched.addJob(lang, (worker) => worker.recognize(buffer), {
-    timeout: OCR_TIMEOUT_MS,
+// One Tesseract.js worker per requested language string (e.g. "eng",
+// "ara", "eng+ara"), created lazily and registered with the shared
+// scheduler. Without registration the scheduler rejects every job
+// ("You need to have at least one worker before adding jobs").
+// Worker-creation failures are not cached, so a later request retries.
+const workerPromises = new Map();
+const workerChains = new Map();
+
+function ensureWorker(lang) {
+  if (!workerPromises.has(lang)) {
+    const promise = (async () => {
+      const worker = await createWorker(lang);
+      getScheduler().addWorker(worker);
+      return worker;
+    })();
+    promise.catch(() => workerPromises.delete(lang));
+    workerPromises.set(lang, promise);
+  }
+  return workerPromises.get(lang);
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("OCR processing timed out")), ms);
   });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function runOcr(buffer, lang = "eng") {
+  const worker = await ensureWorker(lang);
+  // Serialize jobs per worker: a single Tesseract worker handles one
+  // recognition at a time. (The v5 scheduler's dequeue picks any idle
+  // worker regardless of language, so jobs are dispatched to the
+  // per-language worker directly; workers stay registered with the
+  // scheduler purely for lifecycle/termination.)
+  const prev = workerChains.get(lang) || Promise.resolve();
+  const job = prev.catch(() => {}).then(() => worker.recognize(buffer));
+  workerChains.set(lang, job.catch(() => {}));
+  const { data } = await withTimeout(job, OCR_TIMEOUT_MS);
   return data;
 }
 
@@ -295,7 +331,7 @@ app.post("/ocr", uploadLimiter, upload.single("file"), async (req, res) => {
   try {
     const ext = path.extname(req.file.originalname).toLowerCase();
     if (ext === ".pdf") {
-      const pdfText = api.extractPdfText(req.file.path);
+      const pdfText = await api.extractPdfText(req.file.path);
       const fakeResult = { text: pdfText, confidence: 0, words: [] };
       const response = api.buildOcrResponse(fakeResult, lang, {
         convertNumerals,
@@ -381,7 +417,7 @@ app.post("/ocr/batch", uploadLimiter, upload.array("files", 10), async (req, res
       const ext = path.extname(file.originalname).toLowerCase();
       let result;
       if (ext === ".pdf") {
-        const pdfText = api.extractPdfText(file.path);
+        const pdfText = await api.extractPdfText(file.path);
         result = { text: pdfText, confidence: 0, words: [] };
       } else {
         const buffer = await api.preprocessImage(file.path);

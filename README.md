@@ -206,7 +206,7 @@ curl -X POST http://localhost:5000/api/v1/documents \
 ## Testing
 
 ```bash
-npm test    # node --test tests/*.test.js — 326 tests at 1.1.0-rc.1
+npm test    # node --test tests/*.test.js — 337 tests
 ```
 
 - **SQLite suites** run anywhere: regression, persistence, and domain
@@ -356,15 +356,7 @@ see [`docs/legal/LICENSING.md`](docs/legal/LICENSING.md).
   limitations L1–L7 are listed in
   [`docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md`](docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md).
 - No OCR accuracy or performance-superiority claims are made without
-  reproducible evidence.
-- **Default-entry OCR execution defects (pre-existing; verified by live
-  smoke test during the Dec 2026 repository organisation, present
-  identically on `main`):** image OCR via `POST /ocr` and `/ocr/batch`
-  currently returns HTTP 500 (the Tesseract.js scheduler is created
-  without registering any worker), and PDF text extraction through
-  those endpoints returns empty text (`pdf-parse` Promise mishandling
-  in `extractPdfText`). The `/text/*` endpoints, `/api/v1` surfaces,
-  persistence and the modular libraries are unaffected, and the test
-  suite (which has no real-image `POST /ocr` test) passes despite
-  these defects. Fixing them is the top follow-up — see
-  [`docs/architecture/ocr-pipeline.md`](docs/architecture/ocr-pipeline.md).
+  reproducible evidence. (Regression history: image OCR via `/ocr`
+  returned HTTP 500 and PDF text was empty until the Dec 2026 fixes in
+  `app.js` — per-language Tesseract worker registration and awaited
+  `pdf-parse`; both are now covered by `tests/ocr-pipeline.test.js`.)

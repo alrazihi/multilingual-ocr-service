@@ -67,7 +67,9 @@ assignment maps keys/tokens to roles via `RBAC_ASSIGNMENTS`.
   (libvips/libheif/librsvg); the fix (`sharp@0.35.6`) is outside the
   current `^0.33.0` range. Tracked in the final organisation report;
   upgrade deliberately with tests, not via `npm audit fix --force`.
-- `pdf-parse@1.1.1` is unmaintained (see the `extractPdfText` defect
-  note in `docs/architecture/ocr-pipeline.md`).
+- `pdf-parse@1.1.1` is unmaintained (the `extractPdfText` Promise
+  misuse that returned empty PDF text is fixed and regression-tested;
+  the dependency itself should still be revisited — see
+  `docs/architecture/ocr-pipeline.md`).
 - No dependency pinning beyond `package-lock.json` + `npm ci` in CI;
   run `npm audit` in release process.

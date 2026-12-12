@@ -35,20 +35,19 @@ flowchart TD
    `ara+fra`, `eng+ara+fra`).
 3. **Preprocessing.** Sharp: resize to width 2000 (no enlargement),
    grayscale, normalize, sharpen → buffer.
-4. **OCR.** A single shared Tesseract.js scheduler (`createScheduler`)
-   is intended to be reused across requests; each job runs with
-   `timeout: OCR_TIMEOUT_MS` (default 120000 ms).
-   **Known defect (verified by live smoke test during the repository
-   organisation, present on unmodified `main`): `getScheduler()` never
-   calls `scheduler.addWorker(...)`, so the scheduler has no workers
-   and every image OCR request fails with HTTP 500
-   (`You need to have at least one worker before adding jobs`) for
-   `eng`, `ara` and `fra` alike.** No existing test performs a real
-   `POST /ocr` image request, which is why the suite passes despite
-   this. Fixing worker registration/lifecycle is behavioural work for
-   a follow-up change with a real-image regression test — deliberately
-   not changed in the organisation branch. See also the PDF defect
-   below.
+4. **OCR.** One Tesseract.js worker per requested language string is
+   created lazily (`ensureWorker`), cached, and registered with a
+   shared scheduler (`createScheduler`, retained for lifecycle/
+   termination). Jobs are dispatched to the per-language worker
+   directly — the installed tesseract.js v5 scheduler dequeues any
+   idle worker regardless of language, so scheduler dispatch would
+   silently OCR Arabic requests with an English worker — serialized
+   per worker, with an `OCR_TIMEOUT_MS` race (default 120000 ms; a
+   timeout rejects with a `timeout` error → HTTP 408). Worker creation
+   uses `createWorker(lang)` (e.g. `"eng"`, `"ara"`, `"eng+ara"`);
+   language data is fetched/cached by tesseract.js on first use.
+   Regression tests: `tests/ocr-pipeline.test.js` (real image OCR for
+   eng/ara/fra + PDF text, over real HTTP).
 5. **Response shaping.** `buildOcrResponse` returns raw OCR `text`
    (no destructive character stripping — French accents are preserved),
    `language`, `confidence`, word count, a low-confidence warning below
@@ -65,26 +64,20 @@ and run only the corresponding text pipeline
 (`src/arabicPipeline.js` / `src/frenchPipeline.js`). They perform no
 OCR. Rate-limited by `textLimiter` (3× the upload limit).
 
-## PDF path — known defect (documented, not fixed here)
+## PDF path
 
-`extractPdfText(filePath)` in `app.js` calls
-`pdfParse(dataBuffer)` and reads `.text` synchronously. `pdf-parse`
-v1 returns a **Promise**, so `.text` is `undefined` and the function
-returns `""` — PDF uploads to `/ocr` and `/ocr/batch` therefore yield
-empty extracted text through this path, and the floating promise can
-surface as an unhandled rejection for some PDFs. Verified empirically
-during the repository organisation. The modular ingestion handler
+`extractPdfText(filePath)` in `app.js` is `async` and `await`s
+`pdfParse(dataBuffer)` (`pdf-parse` v1 returns a Promise), returning
+the extracted text; parse failures throw `PDF parsing is currently
+unavailable` → HTTP 500 from the handler. Both `/ocr` and `/ocr/batch`
+await it. (History: it previously read `.text` synchronously off the
+Promise, always yielding `""`, and parse rejections were unhandled;
+fixed with the worker-registration fix and covered by
+`tests/ocr-pipeline.test.js`.) The modular ingestion handler
 (`src/modules/ingestion/handlers/pdf-handler.js`) is a separate code
-path exercised by `tests/enterprise.test.js`.
-
-This is a behaviour change to fix (async extraction + error handling);
-it was deliberately **not** changed in the organisation branch, which
-is restricted to non-behavioural organisation. Recommended follow-up:
-make `extractPdfText` async, `await` it in both handlers, add a
-regression test uploading a known-text PDF to `POST /ocr`, and revisit
-the `pdf-parse@1.1.1` dependency (unmaintained; see
-`docs/historical/useful-git-notes.txt` neighbours in the index and the
-final organisation report).
+path exercised by `tests/enterprise.test.js`. Remaining debt:
+`pdf-parse@1.1.1` itself is unmaintained — revisit the dependency
+separately.
 
 ## Modular pipeline
 

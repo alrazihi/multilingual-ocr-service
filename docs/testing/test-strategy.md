@@ -6,7 +6,8 @@
 npm test   # node --test tests/*.test.js  (Node 24, node:test)
 ```
 
-326 tests at `1.1.0-rc.1` / repository-organisation baseline
+337 tests at `1.1.0-rc.1` + post-release fixes (326 at the
+repository-organisation baseline + 11 new)
 (84 suites). Tests require no network access for the SQLite suites.
 
 ## Layout
@@ -16,8 +17,8 @@ Tests live flat in `tests/*.test.js` with a shared harness in
 purpose: `node --test tests/*.test.js` is the documented command in
 `package.json`, CI (`.github/workflows/ci.yml`) and the README, and
 the file names already encode the area (`postgres-*`, `persistence-*`,
-`security-*`, …). Splitting into `unit/`/`integration/` subfolders was
-considered and rejected for this organisation pass — it would churn
+`security-*`, â€¦). Splitting into `unit/`/`integration/` subfolders was
+considered and rejected for this organisation pass â€” it would churn
 every documented command for cosmetic gain. Categorisation by file:
 
 | Area | Files |
@@ -49,20 +50,18 @@ connections from earlier interrupted runs before suspecting code.
 ## Coverage honesty
 
 The suite is strong on persistence, security, domain-module and
-contract behaviour. It does **not** currently include:
+contract behaviour. Real-request OCR coverage now exists
+(`tests/ocr-pipeline.test.js`: PDF text extraction + image OCR for
+eng/ara/fra over HTTP â€” added with the Dec 2026 worker-registration
+and `pdf-parse` fixes, which were invisible to the suite before).
+Still **not** covered:
 
-- an end-to-end `POST /ocr` test with a real text-bearing PDF
-  (the `extractPdfText` defect in `app.js` — see
-  `docs/architecture/ocr-pipeline.md` — is invisible to the suite);
-- an end-to-end `POST /ocr` test with a real image (the default
-  entry point's Tesseract scheduler never registers a worker, so
-  image OCR currently returns HTTP 500 — also invisible to the suite;
-  found by live smoke test during the repository organisation);
 - OCR accuracy assertions against the golden corpus (the corpus
   harness in `benchmarks/` loads samples but has no prediction
   pipeline wired);
 - browser-level UI tests (UI coverage is contract/registration
-  tests only; see `docs/historical/UI_TEST_REPORT.md`).
+  tests plus the screen-render harness used during development;
+  see `docs/historical/UI_TEST_REPORT.md`).
 
 New behaviour should ship with tests in the matching file above;
 do not delete or weaken existing tests to make a suite pass.
