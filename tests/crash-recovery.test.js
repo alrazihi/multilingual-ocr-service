@@ -89,8 +89,8 @@ function spawnApp(port, dbPath, extraEnv = {}) {
     RBAC_ASSIGNMENTS: "default-key=admin",
     ALLOW_DEV_AUTH_FALLBACK: "true",
   };
-  return spawn("node", ["app.js"], {
-    cwd: path.resolve("C:\\gitproject\\multilingual-ocr-service"),
+  return spawn(process.execPath, ["app.js"], {
+    cwd: path.resolve(__dirname, ".."),
     env: appEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });

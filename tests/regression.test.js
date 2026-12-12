@@ -484,9 +484,15 @@ describe("OCR Service Regression Tests", () => {
       }
     });
 
-    it("remote URL has no embedded credentials", () => {
+    it("remote URL has no embedded credentials", (t) => {
       const { execSync } = require("child_process");
-      const remote = execSync("git remote get-url origin", { cwd: path.join(__dirname, "..") }).toString().trim();
+      let remote;
+      try {
+        remote = execSync("git remote get-url origin", { cwd: path.join(__dirname, "..") }).toString().trim();
+      } catch {
+        t.skip("not a git checkout (no origin remote) - credential check not applicable");
+        return;
+      }
       assert.ok(!/https:\/\/[^/]*@github\.com/.test(remote), "Remote URL must not embed credentials");
     });
   });
