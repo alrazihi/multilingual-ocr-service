@@ -10,9 +10,9 @@
 (function (global) {
   "use strict";
 
-  const { UIStore } = global.UIStore || { UIStore: { getLastFile: () => null, getLastResult: () => null, getLastExtractedText: () => "", getLastLanguage: () => null, getLastConfidence: () => null } };
-  const { API } = global.API || { API: { postText: () => Promise.reject(new Error("API not loaded")) } };
-  const { DS } = global.DS || { DS: { toast: () => {} } };
+  const UIStore = global.UIStore || { getLastFile: () => null, getLastResult: () => null, getLastExtractedText: () => "", getLastLanguage: () => null, getLastConfidence: () => null };
+  const API = global.API || { postText: () => Promise.reject(new Error("API not loaded")) };
+  const DS = global.DS || { toast: () => {} };
 
   const state = {
     page: 0,

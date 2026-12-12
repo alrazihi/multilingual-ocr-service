@@ -6,7 +6,7 @@
 (function (global) {
   "use strict";
 
-  const { UIStore } = global.UIStore || { UIStore: { setLastResult: () => {}, getLastResult: () => {} } };
+  const UIStore = global.UIStore || { setLastResult: () => {}, getLastResult: () => {} };
 
   const state = {
     files: [],

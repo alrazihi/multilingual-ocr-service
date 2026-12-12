@@ -1,6 +1,6 @@
 /**
  * Pipelines screen — lists registered processing pipelines.
- * Fetches from /api/v1/pipelines (mounted in modular app).
+ * Fetches from /api/v1/pipelines (automation platform, mounted by app.js).
  * Shows pipeline steps, status, and execution options.
  */
 (function (global) {
@@ -9,16 +9,26 @@
   let pipelines = [];
 
   async function load() {
+    const root = document.getElementById("screen-root");
+    if (!root) return;
+
+    let fetchError = null;
     try {
       const res = await global.API.get("/api/v1/pipelines");
       pipelines = res.pipelines || [];
     } catch (err) {
-      // Fallback: keep existing pipelines if any, or mark unavailable
+      fetchError = err;
       pipelines = [];
     }
 
-    const root = document.getElementById("screen-root");
-    if (!root) return;
+    if (fetchError) {
+      root.innerHTML = `
+        <div class="alert error">
+          <strong>Failed to load pipelines:</strong> ${escapeHtml(fetchError.message || "request failed")}
+          <p class="small mt-2">This screen uses <code>GET /api/v1/pipelines</code>. Use the <strong>API Key</strong> button in the header if required.</p>
+        </div>`;
+      return;
+    }
 
     if (pipelines.length === 0) {
       root.innerHTML = `
@@ -57,7 +67,7 @@
                     <td>${(p.steps || []).length} step${(p.steps || []).length !== 1 ? "s" : ""}</td>
                     <td>${escapeHtml(p.version || "—")}</td>
                     <td>
-                      <button class="btn sm" data-pipeline-id="${p.id}" class="view-pipeline-btn">View</button>
+                      <button class="btn sm view-pipeline-btn" data-pipeline-id="${escapeHtml(p.id || "")}">View</button>
                     </td>
                   </tr>`).join("")}
               </tbody>
@@ -66,17 +76,11 @@
         </div>
       </div>`;
 
-      // Attach view button handlers
-      root.querySelectorAll(".view-pipeline-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const pid = btn.dataset.pipelineId;
-          viewPipeline(pid);
-        });
+    root.querySelectorAll(".view-pipeline-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viewPipeline(btn.dataset.pipelineId);
       });
-    } catch (err) {
-      root.innerHTML = `
-        <div class="alert error">Failed to load pipelines: ${escapeHtml(err.message)}</div>`;
-    }
+    });
   }
 
   function viewPipeline(pipelineId) {
@@ -95,13 +99,13 @@
           <p><strong>ID:</strong> ${escapeHtml(pipe.id || "—")}</p>
           <p><strong>Status:</strong> <span class="badge ${pipe.status === "active" ? "ok" : pipe.status === "archived" ? "neutral" : "warn"}">${escapeHtml(pipe.status || "unknown")}</span></p>
           <p><strong>Version:</strong> ${escapeHtml(pipe.version || "—")}</p>
-          <p><strong>Steps:</strong> ${(pipe.steps || []).map((s, i) => `<div class="mb-1 small"><strong>Step ${i + 1}:</strong> ${escapeHtml(s || "—")}</div>`).join("")}</p>
+          <p><strong>Steps:</strong> ${(pipe.steps || []).map((s, i) => `<div class="mb-1 small"><strong>Step ${i + 1}:</strong> ${escapeHtml(typeof s === "string" ? s : s.name || s.type || "step")}</div>`).join("")}</p>
           <p><strong>Triggers:</strong> ${(pipe.triggers || []).length > 0 ? (pipe.triggers.map((t) => escapeHtml(t.type || "—")).join(", ")) : "none"}</p>
           <button class="btn" data-back>← Back to list</button>
         </div>
       </div>`;
 
-      root.querySelector("[data-back]").addEventListener("click", load);
+    root.querySelector("[data-back]").addEventListener("click", load);
   }
 
   function escapeHtml(s) {

@@ -6,9 +6,9 @@
 (function (global) {
   "use strict";
 
-  const { API } = global.API || { API: { get: () => Promise.reject(new Error("API not loaded")) } };
-  const { UIStore } = global.UIStore || { UIStore: { getLastFile: () => null, getLastResult: () => null } };
-  const { DS } = global.DS || { DS: { toast: () => {} } };
+  const API = global.API || { get: () => Promise.reject(new Error("API not loaded")) };
+  const UIStore = global.UIStore || { getLastFile: () => null, getLastResult: () => null };
+  const DS = global.DS || { toast: () => {} };
 
   function render() {
     const root = document.getElementById("screen-root");

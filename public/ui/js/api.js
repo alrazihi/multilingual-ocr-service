@@ -30,7 +30,13 @@
     apiKey: null,
 
     setApiKey(key) {
-      this.apiKey = key;
+      this.apiKey = key || null;
+      try {
+        if (typeof localStorage !== "undefined") {
+          if (key) localStorage.setItem("sowftApiKey", key);
+          else localStorage.removeItem("sowftApiKey");
+        }
+      } catch (e) { /* storage unavailable (e.g. Node tests) */ }
     },
 
     get(path, options = {}) {
@@ -120,7 +126,7 @@
     _fetch(method, path, body, options = {}) {
       return this._request(method, this.base + path, body, options)
         .catch((err) => {
-          if (err instanceof CancellationError) throw err;
+          if (err instanceof CancellationError || err instanceof APIError) throw err;
           throw new APIError("Request failed: " + (err.message || err), 0, path, null);
         });
     },
@@ -142,6 +148,14 @@
       return this._pendingRequests.size;
     },
   };
+
+  // Restore a previously saved API key for this browser (if any).
+  try {
+    if (typeof localStorage !== "undefined") {
+      const saved = localStorage.getItem("sowftApiKey");
+      if (saved) API.apiKey = saved;
+    }
+  } catch (e) { /* storage unavailable */ }
 
   global.API = API;
   global.APIError = APIError;

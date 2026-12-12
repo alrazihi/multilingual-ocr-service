@@ -37,7 +37,7 @@
                        <td class="mono small">${escapeHtml(e.id || "—")}</td>
                        <td class="small">${escapeHtml(e.url || "—")}</td>
                        <td>${e.retries || "—"}</td>
-                       <td><button class="btn sm" data-deliveries="${e.id}" class="view-deliveries">Deliveries</button></td>
+                       <td><button class="btn sm view-deliveries" data-deliveries="${escapeHtml(e.id || "")}">Deliveries</button></td>
                      </tr>`).join("")}
                  </tbody>
                </table>`}

@@ -68,4 +68,27 @@ describe("Screen Module Exports", () => {
     assert.strictEqual(typeof global.SCREENS.inbox.render, "function");
     assert.ok(global.SCREENS.inbox.state);
   });
+
+  // Every NAV id in app.js must resolve to a real screen (no unavailable fallback).
+  const navScreens = [
+    ["classification", "../public/ui/js/screens/classification.js"],
+    ["languages-engines", "../public/ui/js/screens/languages-engines.js"],
+    ["analytics", "../public/ui/js/screens/analytics.js"],
+    ["users-permissions", "../public/ui/js/screens/users-permissions.js"],
+    ["administration", "../public/ui/js/screens/administration.js"],
+    ["overview", "../public/ui/js/screens/overview.js"],
+    ["pipelines", "../public/ui/js/screens/pipelines.js"],
+    ["integrations", "../public/ui/js/screens/integrations.js"],
+  ];
+  for (const [id, file] of navScreens) {
+    it(`${id} screen registers SCREENS['${id}'] with load or render`, () => {
+      require(file);
+      assert.strictEqual(typeof global.SCREENS[id], "object", `SCREENS['${id}'] missing`);
+      assert.ok(
+        typeof global.SCREENS[id].load === "function" ||
+          typeof global.SCREENS[id].render === "function",
+        `SCREENS['${id}'] has neither load nor render`
+      );
+    });
+  }
 });

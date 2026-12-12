@@ -34,7 +34,7 @@
     const navEl = document.getElementById("nav");
     if (navEl) {
       navEl.innerHTML = NAV.map((n) => `
-        <div class="ds-nav-item ${n.id === id ? "active" : ""}" data-nav="${n.id}">
+        <div class="ds-nav-item ${n.id === id.split("/")[0] ? "active" : ""}" data-nav="${n.id}">
           <span class="ds-nav-icon">&#9679;</span>
           <span class="ds-nav-label">${n.label}</span>
         </div>`).join("");
@@ -43,8 +43,9 @@
       });
     }
 
-    // Render screen
-    const screen = global.SCREENS && global.SCREENS[id];
+    // Render screen (subpaths like #/documents/:id resolve to the base screen)
+    const baseId = id.split("/")[0];
+    const screen = global.SCREENS && global.SCREENS[baseId];
     if (screen && typeof screen.render === "function") {
       if (typeof screen.load === "function") { screen.load().catch(() => {}); }
       else { screen.render(); }
@@ -78,9 +79,24 @@
               "<ul><li><strong>Overview</strong> — Service health and API info</li>" +
               "<li><strong>Document Inbox</strong> — Upload files for OCR processing</li>" +
               "<li><strong>OCR Studio</strong> — View results, analyze text</li>" +
-              "<li>Other screens require additional backend endpoints</li></ul>" +
+              "<li><strong>Classification, Analytics, Languages &amp; Engines, Users &amp; Permissions, Administration</strong> — live backend data</li>" +
+              "<li>Use the <strong>API Key</strong> button (header) or <strong>Users &amp; Permissions</strong> to set your key — Documents, Verification and Analytics need it.</li></ul>" +
               "<p>Theme: toggle via ☾/☀ button. Global search filters navigation.</p>"
           });
+        });
+      }
+
+      // API key button (header) — stored in this browser, sent as x-api-key
+      const apiKeyBtn = document.getElementById("apiKeyBtn");
+      if (apiKeyBtn) {
+        apiKeyBtn.addEventListener("click", () => {
+          const current = (global.API && global.API.apiKey) || "";
+          const key = prompt("Enter API key for /api/v1 endpoints (stored only in this browser; empty clears it):", current);
+          if (key !== null && global.API) {
+            global.API.setApiKey(key.trim());
+            if (global.DS) global.DS.toast({ type: "success", message: key.trim() ? "API key saved" : "API key cleared" });
+            route();
+          }
         });
       }
 

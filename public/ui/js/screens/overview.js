@@ -15,6 +15,14 @@
       const svc = await api.get("/api");
       const v1 = await api.get("/api/v1/health");
 
+      // Optional live aggregates (need an API key with the relevant permissions)
+      let docStats = null;
+      let revStats = null;
+      let recentDocs = [];
+      try { docStats = await api.get("/api/v1/documents/stats"); } catch (e) { /* no key / no permission */ }
+      try { revStats = await api.get("/api/v1/review-tasks/stats"); } catch (e) { /* no key / no permission */ }
+      try { recentDocs = (await api.get("/api/v1/documents?size=5")).items || []; } catch (e) { /* no key / no permission */ }
+
       const root = document.getElementById("screen-root");
       if (!root) return;
 
@@ -43,26 +51,14 @@
         <div class="card mt-4">
           <div class="card-header">Processing Metrics</div>
           <div class="card-body">
-            <p class="text-muted small unavailable-msg">
-              Documents processed: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              Documents pending: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              Awaiting verification: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              Failed jobs: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              Average processing time: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              OCR accuracy: unavailable (no backend data source)
-            </p>
-            <p class="text-muted small unavailable-msg">
-              Processing throughput: unavailable (no backend data source)
+            ${docStats || revStats ? `
+            <p><strong>Documents processed:</strong> ${docStats ? escapeHtml(docStats.totalDocuments) : "—"}</p>
+            <p><strong>Awaiting verification:</strong> ${revStats ? escapeHtml(revStats.pending) : "—"}</p>
+            <p><strong>Review in progress:</strong> ${revStats ? escapeHtml(revStats.inProgress) : "—"}</p>
+            <p><strong>Active legal holds:</strong> ${docStats ? escapeHtml(docStats.activeLegalHolds) : "—"}</p>` : `
+            <p class="text-muted small">Live metrics need an API key — use the <strong>API Key</strong> button in the header (key needs <code>document:read</code> / review permissions).</p>`}
+            <p class="text-muted small unavailable-msg mt-2">
+              Failed jobs, average processing time, OCR accuracy and throughput: unavailable (no backend data source)
             </p>
           </div>
         </div>
@@ -70,9 +66,19 @@
         <div class="card mt-4">
           <div class="card-header">Recent Activity</div>
           <div class="card-body">
+            ${recentDocs.length > 0 ? `
+            <ul class="list-group list-group-flush small">
+              ${recentDocs.map((d) => `
+                <li class="list-group-item">
+                  ${escapeHtml(d.title || "Untitled")}
+                  <span class="badge info">${escapeHtml(d.status || "—")}</span>
+                  <span class="text-muted">${escapeHtml(d.docType || "document")}</span>
+                </li>`).join("")}
+            </ul>` : docStats ? `
+            <p class="text-muted small">No documents registered yet.</p>` : `
             <p class="text-muted small unavailable-msg">
               No recent activity data available from backend.
-            </p>
+            </p>`}
           </div>
         </div>
 
