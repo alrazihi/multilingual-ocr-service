@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sowft DocuCore logo">
+  <title>Sowft DocuCore</title>
+  <!-- Core D: document spine forming a geometric D, text lines inside,
+       teal core square = structured information extracted from the page. -->
+  <path fill="#123243" fill-rule="evenodd" d="M96 64 H240 a192 192 0 0 1 0 384 H96 Z M160 128 H232 a128 128 0 0 1 0 256 H160 Z"/>
+  <rect x="196" y="168" width="30" height="30" rx="6" fill="#0E7C7B"/>
+  <rect x="196" y="224" width="124" height="17" rx="8.5" fill="#8FA6B8"/>
+  <rect x="196" y="262" width="152" height="17" rx="8.5" fill="#8FA6B8"/>
+  <rect x="196" y="300" width="98" height="17" rx="8.5" fill="#8FA6B8"/>
+</svg>

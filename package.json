@@ -1,7 +1,7 @@
 {
-  "name": "multilingual-ocr-service",
+  "name": "sowft-docucore",
   "version": "1.1.0-rc.1",
-  "description": "Client-side OCR service supporting English, Arabic, and French",
+  "description": "Sowft DocuCore - multilingual document intelligence platform for OCR, document processing, extraction, correction, review and enterprise-grade persistence",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" role="img" aria-label="Sowft DocuCore — Intelligent Document Processing, From Scanned Pages to Structured Information.">
+  <rect width="1280" height="640" fill="#0B1F2E"/>
+  <!-- subtle structural grid -->
+  <g stroke="#16344A" stroke-width="1">
+    <path d="M0 160 H1280 M0 320 H1280 M0 480 H1280 M320 0 V640 M640 0 V640 M960 0 V640"/>
+  </g>
+  <!-- logo mark: Core D -->
+  <g transform="translate(96 164) scale(0.609375)">
+    <path fill="#E8F0F5" fill-rule="evenodd" d="M96 64 H240 a192 192 0 0 1 0 384 H96 Z M160 128 H232 a128 128 0 0 1 0 256 H160 Z"/>
+    <rect x="196" y="168" width="30" height="30" rx="6" fill="#14A3A1"/>
+    <rect x="196" y="224" width="124" height="17" rx="8.5" fill="#7E97AB"/>
+    <rect x="196" y="262" width="152" height="17" rx="8.5" fill="#7E97AB"/>
+    <rect x="196" y="300" width="98" height="17" rx="8.5" fill="#7E97AB"/>
+  </g>
+  <!-- wordmark -->
+  <text x="480" y="252" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="600" letter-spacing="8" fill="#14A3A1">SOWFT</text>
+  <text x="476" y="350" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="96" font-weight="700" letter-spacing="1" fill="#F2F7FA">DocuCore</text>
+  <text x="480" y="412" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" fill="#B9CCDB">Intelligent Document Processing,</text>
+  <text x="480" y="452" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" fill="#B9CCDB">From Scanned Pages to Structured Information.</text>
+  <text x="480" y="528" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" letter-spacing="3" fill="#5E7C93">MULTILINGUAL DOCUMENT INTELLIGENCE PLATFORM</text>
+</svg>
