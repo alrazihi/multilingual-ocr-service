@@ -56,7 +56,7 @@ assignment maps keys/tokens to roles via `RBAC_ASSIGNMENTS`.
   fail-fast). Other compose defaults (`DB_PASSWORD` etc.) must be
   overridden — see `docs/deployment/docker.md`.
 - The git remote was verified credential-free during the repository
-  organisation (`https://github.com/alrazihi/multilingual-ocr-service.git`).
+  organisation (`https://github.com/alrazihi/sowft-docucore.git`).
   `docs/historical/SECURITY_REVIEW.md` §1 records the earlier
   investigation. If a token is ever exposed, revoke and rotate it —
   do not rewrite history to hide it.

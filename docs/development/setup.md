@@ -15,7 +15,7 @@ Tesseract.js (WASM) runs in-process and fetches language data
 Linux/macOS:
 
 ```bash
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 cd multilingual-ocr-service
 npm ci
 cp .env.example .env        # edit values; set API_KEYS
@@ -25,7 +25,7 @@ npm start                   # node app.js  (PORT default 5000)
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 Set-Location multilingual-ocr-service
 npm ci
 Copy-Item .env.example .env # edit values; set API_KEYS

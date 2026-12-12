@@ -5,11 +5,11 @@
   "main": "app.js",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alrazihi/multilingual-ocr-service.git"
+    "url": "git+https://github.com/alrazihi/sowft-docucore.git"
   },
-  "homepage": "https://github.com/alrazihi/multilingual-ocr-service#readme",
+  "homepage": "https://github.com/alrazihi/sowft-docucore#readme",
   "bugs": {
-    "url": "https://github.com/alrazihi/multilingual-ocr-service/issues"
+    "url": "https://github.com/alrazihi/sowft-docucore/issues"
   },
   "engines": {
     "node": ">=24"

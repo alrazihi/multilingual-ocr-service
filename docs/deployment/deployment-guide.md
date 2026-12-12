@@ -12,7 +12,7 @@
 
 ```bash
 # Clone repo
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 cd multilingual-ocr-service
 
 # Environment config
@@ -50,7 +50,7 @@ docker compose -f docker-compose.prod.yml ps
 1. Install [Node.js](https://nodejs.org/) (v20 LTS)
 2. Install [PostgreSQL](https://www.postgresql.org/download/windows/) — add to PATH
 3. Install [Redis](https://redis.io/download/) (or use WSL2: `sudo apt-get install redis-server`)
-4. Clone the repo: `git clone https://github.com/alrazihi/multilingual-ocr-service.git`
+4. Clone the repo: `git clone https://github.com/alrazihi/sowft-docucore.git`
 5. Install dependencies: `cd multilingual-ocr-service && npm ci --only=production`
 6. Configure environment: copy `.env.example` to `.env` and set:
    - `DATABASE_URL=postgres://ocruser:ocrpass@localhost:5432/ocrdb`
@@ -103,7 +103,7 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # 4. Clone and install
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 cd multilingual-ocr-service
 npm ci --only=production
 

@@ -4,7 +4,7 @@
 
 # Sowft DocuCore
 
-[![CI](https://github.com/alrazihi/multilingual-ocr-service/actions/workflows/ci.yml/badge.svg)](https://github.com/alrazihi/multilingual-ocr-service/actions/workflows/ci.yml)
+[![CI](https://github.com/alrazihi/sowft-docucore/actions/workflows/ci.yml/badge.svg)](https://github.com/alrazihi/sowft-docucore/actions/workflows/ci.yml)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
 **Intelligent Document Processing, From Scanned Pages to Structured Information.**
@@ -122,7 +122,7 @@ by the tesseract.js distribution at runtime.
 Linux / macOS:
 
 ```bash
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 cd multilingual-ocr-service
 npm ci
 cp .env.example .env        # edit values; set API_KEYS
@@ -132,7 +132,7 @@ npm start                   # or: npm run dev
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/alrazihi/multilingual-ocr-service.git
+git clone https://github.com/alrazihi/sowft-docucore.git
 Set-Location multilingual-ocr-service
 npm ci
 Copy-Item .env.example .env # edit values; set API_KEYS
