@@ -206,7 +206,7 @@ curl -X POST http://localhost:5000/api/v1/documents \
 ## Testing
 
 ```bash
-npm test    # node --test tests/*.test.js — 337 tests
+npm test    # node --test tests/*.test.js — 343 tests
 ```
 
 - **SQLite suites** run anywhere: regression, persistence, and domain

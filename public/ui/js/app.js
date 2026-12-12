@@ -26,7 +26,11 @@
 
   function route() {
     const hash = currentHash();
-    const id = hash.replace("#/", "").split("?")[0];
+    // currentHash() returns the part after '#', e.g. "/inbox" for "#/inbox".
+    // Strip the leading slash (and any query), then take the first segment
+    // so subpaths like "/documents/123" resolve to the documents screen.
+    const id = hash.replace(/^\//, "").split("?")[0];
+    const baseId = id.split("/")[0] || "overview";
     const root = document.getElementById("screen-root");
     if (!root) return;
 
@@ -34,7 +38,7 @@
     const navEl = document.getElementById("nav");
     if (navEl) {
       navEl.innerHTML = NAV.map((n) => `
-        <div class="ds-nav-item ${n.id === id.split("/")[0] ? "active" : ""}" data-nav="${n.id}">
+        <div class="ds-nav-item ${n.id === baseId ? "active" : ""}" data-nav="${n.id}">
           <span class="ds-nav-icon">&#9679;</span>
           <span class="ds-nav-label">${n.label}</span>
         </div>`).join("");
@@ -43,12 +47,12 @@
       });
     }
 
-    // Render screen (subpaths like #/documents/:id resolve to the base screen)
-    const baseId = id.split("/")[0];
+    // Render screen
     const screen = global.SCREENS && global.SCREENS[baseId];
-    if (screen && typeof screen.render === "function") {
-      if (typeof screen.load === "function") { screen.load().catch(() => {}); }
-      else { screen.render(); }
+    if (screen && typeof screen.load === "function") {
+      screen.load().catch(() => {});
+    } else if (screen && typeof screen.render === "function") {
+      screen.render();
     } else if (global.SCREENS && global.SCREENS.unavailable) {
       global.SCREENS.unavailable.render(id, { note: "No backend endpoint mounted for " + id });
     } else {

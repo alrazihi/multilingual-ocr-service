@@ -6,8 +6,8 @@
 npm test   # node --test tests/*.test.js  (Node 24, node:test)
 ```
 
-337 tests at `1.1.0-rc.1` + post-release fixes (326 at the
-repository-organisation baseline + 11 new)
+343 tests at `1.1.0-rc.1` + post-release fixes (326 at the
+repository-organisation baseline + 17 new)
 (84 suites). Tests require no network access for the SQLite suites.
 
 ## Layout
