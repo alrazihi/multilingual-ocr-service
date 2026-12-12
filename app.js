@@ -515,25 +515,57 @@ const reviewWorkstation = require("./src/modules/review-workstation");
 
 // SQLite persistence (enabled via PERSISTENCE_ENABLED=true or DATABASE_PATH)
 // When PERSISTENCE_REQUIRED=true, startup fails hard if the DB cannot be opened/restored.
+// Phase 4C.1: PostgreSQL is used ONLY when explicitly selected
+// (PERSISTENCE_BACKEND=postgres + POSTGRES_ENABLED=true); the SQLite path
+// below is byte-for-byte the Phase 4B.2 behavior.
 let persistenceManager = null;
 const requirePersistence = process.env.PERSISTENCE_REQUIRED === "true";
-try {
-  const { createPersistenceManager } = require("./src/modules/persistence");
-  persistenceManager = createPersistenceManager({ requirePersistence });
-  persistenceManager.open();
-  // Load state on startup (no-op for NullPersistenceManager)
-  persistenceManager.loadAll({
-    repository: documentRepoModule.repository,
-    workflow: reviewWorkstation.workflow,
-    correctionStore: reviewWorkstation.store,
-    auditTrail: reviewWorkstation.audit,
-  });
-} catch (e) {
-  if (requirePersistence) {
-    console.error("Persistence initialization FAILED (required):", e.message);
-    throw e;
+const isPostgresPersistence = (() => {
+  try {
+    const { createPersistenceManager } = require("./src/modules/persistence");
+    persistenceManager = createPersistenceManager({ requirePersistence });
+    return persistenceManager && persistenceManager.backend === "postgres";
+  } catch (e) {
+    if (requirePersistence) {
+      console.error("Persistence initialization FAILED (required):", e.message);
+      throw e;
+    }
+    console.warn("Persistence initialization skipped:", e.message);
+    return false;
   }
-  console.warn("Persistence initialization skipped:", e.message);
+})();
+let persistenceReadyPromise = null;
+if (persistenceManager && isPostgresPersistence) {
+  persistenceReadyPromise = (async () => {
+    await persistenceManager.open();
+    await persistenceManager.loadAll({
+      repository: documentRepoModule.repository,
+      workflow: reviewWorkstation.workflow,
+      correctionStore: reviewWorkstation.store,
+      auditTrail: reviewWorkstation.audit,
+    });
+  })();
+  persistenceReadyPromise.catch((e) => {
+    console.error("PostgreSQL persistence initialization FAILED:", e.message);
+    if (requirePersistence) process.exit(1);
+  });
+} else if (persistenceManager) {
+  try {
+    persistenceManager.open();
+    // Load state on startup (no-op for NullPersistenceManager)
+    persistenceManager.loadAll({
+      repository: documentRepoModule.repository,
+      workflow: reviewWorkstation.workflow,
+      correctionStore: reviewWorkstation.store,
+      auditTrail: reviewWorkstation.audit,
+    });
+  } catch (e) {
+    if (requirePersistence) {
+      console.error("Persistence initialization FAILED (required):", e.message);
+      throw e;
+    }
+    console.warn("Persistence initialization skipped:", e.message);
+  }
 }
 
 // Write-through persistence: flush state durably before mutation responses are sent.
@@ -541,7 +573,18 @@ try {
 // and NullPersistenceManager are unaffected.
 const { createWriteThroughMiddleware } = require("./src/modules/persistence/write-through");
 let durabilityMiddleware = null;
-if (persistenceManager) {
+if (persistenceManager && isPostgresPersistence) {
+  const { createPostgresDurableMiddleware } = require("./src/modules/persistence/postgres/durable-boundary");
+  durabilityMiddleware = createPostgresDurableMiddleware({
+    persistenceManager,
+    repository: documentRepoModule.repository,
+    workflow: reviewWorkstation.workflow,
+    correctionStore: reviewWorkstation.store,
+    auditTrail: reviewWorkstation.audit,
+    readyPromise: persistenceReadyPromise,
+  });
+  app.use(durabilityMiddleware);
+} else if (persistenceManager) {
   durabilityMiddleware = createWriteThroughMiddleware({
     persistenceManager,
     repository: documentRepoModule.repository,
@@ -599,13 +642,47 @@ function gracefulShutdown() {
   }, 10000);
 }
 
-process.on("SIGTERM", gracefulShutdown);
-process.on("SIGINT", gracefulShutdown);
+let postgresShutdownStarted = false;
+let httpServer = null;
+async function gracefulShutdownPostgres() {
+  if (postgresShutdownStarted) return;
+  postgresShutdownStarted = true;
+  console.log("Received shutdown signal, draining (PostgreSQL)...");
+  const force = setTimeout(() => {
+    console.error("Forced shutdown due to timeout");
+    process.exit(1);
+  }, 10000);
+  try {
+    const revWorkstation = require("./src/modules/review-workstation");
+    const results = await persistenceManager.saveAll({
+      repository: documentRepoModule.repository,
+      workflow: revWorkstation.workflow,
+      correctionStore: revWorkstation.store,
+      auditTrail: revWorkstation.audit,
+    });
+    console.log("State persisted to PostgreSQL:", JSON.stringify(results));
+  } catch (e) {
+    console.error("Failed to persist state to PostgreSQL:", e.message);
+  }
+  try { await persistenceManager.close(); } catch (e) { /* ignore */ }
+  const finish = () => {
+    console.log("HTTP server closed");
+    if (scheduler) {
+      scheduler.terminate();
+    }
+    clearTimeout(force);
+  };
+  if (httpServer) httpServer.close(finish);
+  else finish();
+}
+
+process.on("SIGTERM", isPostgresPersistence ? gracefulShutdownPostgres : gracefulShutdown);
+process.on("SIGINT", isPostgresPersistence ? gracefulShutdownPostgres : gracefulShutdown);
 
 module.exports = { app, ...api };
 
 if (require.main === module) {
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     console.log(`OCR service running on http://localhost:${PORT}`);
   });
 }
