@@ -31,6 +31,17 @@ jobs:
           node-version: '24'
       - name: Install dependencies (reproducible)
         run: npm ci
+      # The runner's default pg_dump/pg_restore may be a newer major than the
+      # postgres:16 service (e.g. client 18 emits SET transaction_timeout,
+      # unknown to PG16). Pin the PG16 client so the drill runs cross-version
+      # free; the drill also skips explicitly on any major mismatch.
+      - name: Pin PostgreSQL 16 client tools
+        run: |
+          if sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16; then
+            echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          else
+            echo "::warning::postgresql-client-16 install failed; using runner pg_dump"
+          fi
       # Phase 4C.1 PostgreSQL suites provision disposable ocr_test_*
       # databases against this service; roles are bootstrapped by the
       # test harness (never dropped) and each database is dropped after.
@@ -61,21 +72,17 @@ jobs:
               lines = []
           def esc(s):
               return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
-          cands = list(lines[:2])
-          cands += [l for l in lines if "pg_dump failed" in l or "pg_restore failed" in l]
-          cands += [l for l in lines if any(k in l for k in ("FATAL", "unsupported", "server version", "permission denied", "Connection refused")) and "✔" not in l]
-          idx = next((i for i, l in enumerate(lines) if "failing tests:" in l), None)
-          if idx is not None:
-              cands += [l for l in lines[idx:idx + 12] if l.strip()]
-          seen = set()
-          uniq = []
-          for l in cands:
-              if l not in seen:
-                  seen.add(l)
-                  uniq.append(l)
-          for n, line in enumerate(uniq[:9]):
-              print(f"::error title=diag-{n}::{esc(line)}")
-          counts = "%0A".join(esc(l) for l in lines if l.startswith("ℹ "))
-          if counts:
-              print(f"::error title=counts::{counts}")
+          fail = 0
+          for l in lines:
+              m = re.match(r"ℹ fail (\d+)", l)
+              if m:
+                  fail = int(m.group(1))
+          if fail > 0:
+              idx = next((i for i, l in enumerate(lines) if "failing tests:" in l), None)
+              section = [l for l in lines[idx:idx + 10] if l.strip()] if idx is not None else []
+              for n, line in enumerate(section[:8]):
+                  print(f"::error title=failure-{n}::{esc(line)}")
+              counts = "%0A".join(esc(l) for l in lines if l.startswith("ℹ "))
+              if counts:
+                  print(f"::error title=counts::{counts}")
           PY

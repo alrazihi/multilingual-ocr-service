@@ -209,6 +209,24 @@ describe("Gate 6: migration rehearsal (SQLite -> PostgreSQL)", () => {
       t.skip("pg_dump not available on this host");
       return;
     }
+    // Cross-major pg_dump/pg_restore is unsupported against an older server:
+    // e.g. pg_restore 18 emits SET transaction_timeout, a GUC unknown to a
+    // PG16 server, and the restore aborts. Skip explicitly on major mismatch
+    // (matching majors - local PG16 tools, CI-pinned client - still drill).
+    const clientMajor = Number((((versionCheck.stdout || "") + (versionCheck.stderr || "")).match(/(\d+)\./) || [])[1]);
+    const probe = new Client({ connectionString: env.adminUrl, connectionTimeoutMillis: 5000 });
+    await probe.connect();
+    let serverMajor;
+    try {
+      const { rows } = await probe.query("SELECT current_setting('server_version_num') AS n");
+      serverMajor = Math.floor(Number(rows[0].n) / 10000);
+    } finally {
+      await probe.end();
+    }
+    if (clientMajor && serverMajor && clientMajor !== serverMajor) {
+      t.skip(`pg_dump major ${clientMajor} does not match PostgreSQL server major ${serverMajor}; cross-major restore unsupported`);
+      return;
+    }
     const dumpPath = path.join(tmpDir, "migrated.dump");
     const migratorUrl = withDb(env.migratorUrl, keptDbName);
     const dump = spawnSync("pg_dump", ["-Fc", "-f", dumpPath, "--dbname", migratorUrl], { encoding: "utf8" });
