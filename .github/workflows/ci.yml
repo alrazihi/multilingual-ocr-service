@@ -37,7 +37,20 @@ jobs:
       # No lint step: no lint script is configured in package.json.
       # No deploy step: this workflow never migrates or deploys anything.
       - name: Run tests (SQLite regression + PostgreSQL suites)
-        run: npm test
+        run: |
+          set -o pipefail
+          pg_dump --version || echo "pg_dump not available on runner"
+          psql --version || echo "psql not available on runner"
+          npm test 2>&1 | tee test-output.log
         env:
           CI: "true"
           PHASE4C_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      - name: Publish test summary
+        if: always()
+        run: |
+          {
+            echo '## Test output (tail)'
+            echo '```text'
+            tail -n 250 test-output.log 2>/dev/null || echo "no test output captured"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
