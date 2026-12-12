@@ -5,10 +5,28 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - run: npm install
       - run: npm test
+        env:
+          # Phase 4C.1 PostgreSQL suites provision disposable ocr_test_*
+          # databases against this service; roles are bootstrapped by the
+          # test harness (never dropped) and each database is dropped after.
+          PHASE4C_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
