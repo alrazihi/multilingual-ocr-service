@@ -13,7 +13,7 @@ services:
       dockerfile: src/Dockerfile.prod
       args:
         - OCR_LANGS=eng ara fra
-    image: multilingual-ocr-api:${IMAGE_TAG:-1.0.0}
+    image: sowft-docucore-api:${IMAGE_TAG:-1.0.0}
     container_name: ocr-api
     restart: unless-stopped
     user: ocr
@@ -42,7 +42,7 @@ services:
       retries: 3
       start_period: 30s
     labels:
-      - "com.docker.compose.project=ocr-platform"
+      - "com.docker.compose.project=sowft-docucore"
 
   # --- Background OCR worker(s) ------------------------------------------------
   ocr-worker:
@@ -51,7 +51,7 @@ services:
       dockerfile: src/Dockerfile.prod
       args:
         - OCR_LANGS=eng ara fra
-    image: multilingual-ocr-worker:${IMAGE_TAG:-1.0.0}
+    image: sowft-docucore-worker:${IMAGE_TAG:-1.0.0}
     container_name: ocr-worker
     restart: unless-stopped
     user: ocr
@@ -77,7 +77,7 @@ services:
       retries: 3
       start_period: 30s
     labels:
-      - "com.docker.compose.project=ocr-platform"
+      - "com.docker.compose.project=sowft-docucore"
 
   # --- Redis (job queue / backpressure / idempotency) ---------------------------
   queue:
@@ -93,7 +93,7 @@ services:
       timeout: 3s
       retries: 3
     labels:
-      - "com.docker.compose.project=ocr-platform"
+      - "com.docker.compose.project=sowft-docucore"
 
   # --- PostgreSQL (metadata, document versions, retention, audit) ----------------
   metadata-db:
@@ -113,7 +113,7 @@ services:
       timeout: 5s
       retries: 5
     labels:
-      - "com.docker.compose.project=ocr-platform"
+      - "com.docker.compose.project=sowft-docucore"
 
   # --- Prometheus (metrics scraping) -------------------------------------------
   prometheus:
@@ -132,7 +132,7 @@ services:
       timeout: 3s
       retries: 3
     labels:
-      - "com.docker.compose.project=ocr-platform"
+      - "com.docker.compose.project=sowft-docucore"
 
 volumes:
   ocr-uploads:

@@ -73,7 +73,7 @@
         helpBtn.addEventListener("click", () => {
           global.DS.modal({
             title: "Enterprise OCR Workspace — Help",
-            body: "<p>This is the Multilingual OCR Service Enterprise Workspace.</p>" +
+            body: "<p>This is the Sowft DocuCore Enterprise Workspace.</p>" +
               "<p>Use the sidebar to navigate:</p>" +
               "<ul><li><strong>Overview</strong> — Service health and API info</li>" +
               "<li><strong>Document Inbox</strong> — Upload files for OCR processing</li>" +

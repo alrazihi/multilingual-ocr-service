@@ -23,9 +23,9 @@ FROM node:24-bookworm-slim AS runtime
 ARG OCR_LANGS="eng ara fra"
 ARG APP_VERSION="1.0.0"
 
-LABEL org.opencontainers.image.title="multilingual-ocr-service" \
+LABEL org.opencontainers.image.title="sowft-docucore" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Enterprise multilingual OCR platform (Arabic / French / English)"
+      org.opencontainers.image.description="Sowft DocuCore — multilingual document intelligence platform (Arabic / French / English)"
 
 ENV NODE_ENV=production \
     OCR_LANGS="${OCR_LANGS}" \
