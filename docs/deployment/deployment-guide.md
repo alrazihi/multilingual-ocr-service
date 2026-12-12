@@ -144,26 +144,19 @@ Enable: `sudo systemctl enable --now multilingal-ocr`
 
 ## 5. Configuring OCR Engines
 
-Engine selection is configured via `config/ocr-engines/engines.json`. Engines are tried in priority order; the first enabled engine is used.
+`config/ocr-engines/engines.json` is a reference inventory of engine adapters and language data files. It is not read by the engine factory at runtime — engine selection is performed in code by `src/modules/engines/factory.js` (`createEngine`). Edit that module (or the modular profiles in `src/config/profiles.js`) to change engine selection.
 
-| Engine | Priority | Enabled by default |
-|--------|----------|-------------------|
-| `tesseract-native` | 10 | ✅ |
-| `tesseract.js` | 20 | ✅ |
-| `paddleocr` | 30 | ❌ |
-| `easyocr` | 40 | ❌ |
-| `commercial` | 5 | ❌ |
-
-To enable `paddleocr`, set `"enabled": true` in the config file and ensure the `paddleocr` npm package is installed:
-
-```bash
-npm install paddleocr
-# Then edit config/ocr-engines/engines.json to enable it
-```
+`src/modules/engines/factory.js` constructs adapters by name
+(`tesseract-js`, `native-tesseract`, `paddleocr`, `easyocr`, `commercial`).
+Only the Tesseract.js (WASM) adapter is exercised by the default `app.js`
+entry point. The other adapters belong to the modular (`app.modular.js`)
+surface and may require external binaries/services that are not installed
+by `npm ci` — verify an adapter's prerequisites and tests before selecting
+it. There is no priority-ordered engine fallback in the current code.
 
 ### 5.1 Offline Language Packs
 
-Traineddata files are stored in `packs/languages/`. To install offline packs:
+Traineddata files are git-ignored (`*traineddata*`). To install offline packs into a directory of your choice:
 
 ```bash
 # Download Arabic + French + English traineddata
@@ -182,12 +175,18 @@ See `scripts/install-language-packs.js` for list of supported languages and `--d
 
 ## 7. Scaling
 
-- **Horizontal**: Scale `ocr-worker` instances: `docker compose up -d --scale ocr-worker=3`
-- Each worker polls the Redis job queue independently; idempotency keys ensure no duplicate processing.
-- `maxConcurrentJobs` and `maxWorkersPerLang` are env-configurable (defaults: 4 and 2).
-- `maxPendingJobs` in the JobQueue prevents OOM under load.
+The default `app.js` service is a single Node process: OCR runs in-process
+via a Tesseract.js scheduler with a per-job timeout (`OCR_TIMEOUT_MS`).
+There is no Redis client in `package.json`; the `queue`/`ocr-worker`
+services in `docker-compose.prod.yml` describe an enterprise topology
+template and are **not** wired to the default entry point. The modular
+enterprise components under `src/modules/enterprise/` (job queue,
+worker pool, backpressure) are library code exercised by tests, not a
+separate worker daemon in the current deployment. Plan capacity
+accordingly; scale-out requires the unimplemented multi-process work
+listed in `docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md` (L1).
 
-## 7. Rollback Procedure
+## 8. Rollback Procedure
 
 1. `docker compose down` — stops and removes containers (preserves volumes)
 2. Replace `docker-compose.prod.yml` with previous version

@@ -1,5 +1,5 @@
 ﻿<p align="center">
-  <img src="assets/logo.svg" alt="Sowft DocuCore logo" width="112">
+  <img src="public/assets/logo.svg" alt="Sowft DocuCore logo" width="112">
 </p>
 
 # Sowft DocuCore
@@ -150,8 +150,10 @@ docker build -t sowft-docucore .
 docker run -p 5000:5000 -e API_KEYS=<key> sowft-docucore
 ```
 
-(`docker-compose.prod.yml` is also provided — see limitations in the
-branding report; prefer the simple Dockerfile above.)
+(`docker-compose.prod.yml` plus the multi-stage `Dockerfile.prod` are
+also provided; see [`docs/deployment/docker.md`](docs/deployment/docker.md)
+for what was corrected during the repository organisation and what remains
+unverified. Prefer the simple Dockerfile above for a first run.)
 
 ## Configuration
 
@@ -178,7 +180,7 @@ are unchanged by this rebrand.
 ## API
 
 Authenticated access uses `x-api-key: <key>` or a Bearer JWT.
-Full details: [`API_REFERENCE.md`](API_REFERENCE.md).
+Full details: [`docs/api/README.md`](docs/api/README.md).
 
 | Area | Endpoints |
 |---|---|
@@ -229,6 +231,39 @@ node scripts/postgres-bench.js                    # adapter benchmark (disposabl
 Role bootstrap and full runbook:
 [`docs/phase4c/PHASE4C_1_OPERATIONS.md`](docs/phase4c/PHASE4C_1_OPERATIONS.md).
 
+## Benchmarks
+
+Methodology and honest current status are in
+[`benchmarks/README.md`](benchmarks/README.md). Short version: a
+multilingual golden corpus (English/Arabic/French) and a CER/WER
+harness exist, plus an enterprise mock-engine benchmark — but
+**`benchmarks/results.json` contains no measured accuracy values**
+(all `null`, "Awaiting evaluation run") because no prediction pipeline
+is wired yet. No CER/WER percentages are claimed for this project.
+
+## Project structure
+
+```text
+app.js                  Default entry point (npm start)
+app.modular.js          Alternate modular entry point (non-default)
+src/                    arabicPipeline.js, frenchPipeline.js, config/,
+                        contracts/, middleware/, security/,
+                        modules/ (automation, document-repository,
+                        review-workstation, persistence, ingestion,
+                        engines, multilingual, enterprise, ...)
+views/                  Legacy form (served at /legacy-form)
+public/                 ui/ (enterprise workspace), assets/ (brand)
+backend/migrations/     PostgreSQL versioned migrations (path-pinned)
+config/                 ingestion profiles; ocr-engines reference inventory
+benchmarks/             Golden corpus + harnesses (see benchmarks/README.md)
+scripts/                Migrations, backup/restore, language packs
+tests/                  node:test suites (flat; see docs/testing/)
+docs/                   Organised documentation (index: docs/README.md)
+.github/                CI + issue/PR templates
+```
+
+Detail: [`docs/architecture/application-structure.md`](docs/architecture/application-structure.md).
+
 ## Security
 
 - **Authentication:** API keys (`API_KEYS`) or HS256 Bearer JWTs
@@ -264,10 +299,17 @@ Planned — **not implemented**:
 
 ## Documentation
 
-- Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/phase4c/`](docs/phase4c/)
-- Database: [`DATABASE.md`](DATABASE.md), [`docs/phase4c/PHASE4C_1_SCHEMA.md`](docs/phase4c/PHASE4C_1_SCHEMA.md)
-- API: [`API_REFERENCE.md`](API_REFERENCE.md)
-- Deployment/operations: [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md), [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md), [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md)
+- Architecture: [`docs/architecture/overview.md`](docs/architecture/overview.md),
+  [`docs/architecture/application-structure.md`](docs/architecture/application-structure.md),
+  [`docs/architecture/ocr-pipeline.md`](docs/architecture/ocr-pipeline.md),
+  [`docs/phase4c/`](docs/phase4c/)
+- Database: [`docs/architecture/database.md`](docs/architecture/database.md), [`docs/phase4c/PHASE4C_1_SCHEMA.md`](docs/phase4c/PHASE4C_1_SCHEMA.md)
+- API: [`docs/api/README.md`](docs/api/README.md)
+- Deployment/operations: [`docs/deployment/deployment-guide.md`](docs/deployment/deployment-guide.md), [`docs/deployment/operations-guide.md`](docs/deployment/operations-guide.md), [`docs/deployment/disaster-recovery.md`](docs/deployment/disaster-recovery.md), [`docs/deployment/docker.md`](docs/deployment/docker.md)
+- Development/testing/security: [`docs/development/`](docs/development/setup.md),
+  [`docs/testing/test-strategy.md`](docs/testing/test-strategy.md),
+  [`docs/security/security-model.md`](docs/security/security-model.md)
+- Historical reports and reviews: [`docs/historical/`](docs/historical/REVIEW.md)
 - Index: [`docs/README.md`](docs/README.md)
 
 ## Contributing
@@ -315,3 +357,14 @@ see [`docs/legal/LICENSING.md`](docs/legal/LICENSING.md).
   [`docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md`](docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md).
 - No OCR accuracy or performance-superiority claims are made without
   reproducible evidence.
+- **Default-entry OCR execution defects (pre-existing; verified by live
+  smoke test during the Dec 2026 repository organisation, present
+  identically on `main`):** image OCR via `POST /ocr` and `/ocr/batch`
+  currently returns HTTP 500 (the Tesseract.js scheduler is created
+  without registering any worker), and PDF text extraction through
+  those endpoints returns empty text (`pdf-parse` Promise mishandling
+  in `extractPdfText`). The `/text/*` endpoints, `/api/v1` surfaces,
+  persistence and the modular libraries are unaffected, and the test
+  suite (which has no real-image `POST /ocr` test) passes despite
+  these defects. Fixing them is the top follow-up — see
+  [`docs/architecture/ocr-pipeline.md`](docs/architecture/ocr-pipeline.md).

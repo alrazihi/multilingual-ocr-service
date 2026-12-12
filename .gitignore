@@ -25,4 +25,6 @@ credentials*.json
 # Logs and backups
 *.log
 backups/
+logs/
+data/
 *.bak

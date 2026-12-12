@@ -131,4 +131,4 @@ pg_restore -T "2026-11-01 03:00:00"  # pseudo-syntax; actual PITR uses pg_probac
 - **Incident lead**: on-call engineer (PagerDuty/Slack #ocr-incidents)
 - **Stakeholder notification**: within 1 hour of confirmed data-loss scenario
 - **Post-incident review**: within 48 hours — root cause, timeline, action items
-- **Post-incident report**: stored in `docs/post-mortems/` directory, retained per `SECURITY_GUIDE.md` retention policy
+- **Post-incident report**: stored in `docs/post-mortems/` directory, retained per `docs/security/security-guide.md` retention policy

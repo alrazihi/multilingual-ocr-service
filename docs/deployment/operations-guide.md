@@ -115,4 +115,4 @@ curl -X POST http://localhost:5001/execute \
 
 ## 8. Rollback Procedure
 
-See `DEPLOYMENT_GUIDE.md` section 7.
+See `docs/deployment/deployment-guide.md` section 8.

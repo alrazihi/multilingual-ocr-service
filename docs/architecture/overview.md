@@ -1,3 +1,6 @@
+> Part of the organised documentation set. See also
+> `application-structure.md` and `ocr-pipeline.md` in this folder.
+
 # Architecture — multilingual-ocr-service (Modular OCR)
 
 **Date:** 2026-12-10  
@@ -50,7 +53,7 @@ src/modules/
 └── pipeline/          # OcrPipeline (orchestrates all stages)
 
 views/index.ejs        # frontend OCR form (updated: accept, languages, checkboxes, fetch UI)
-public/style.css       # frontend styling
+public/ui/           # enterprise workspace UI (css/js/html)
 
 tests/service.test.js  # legacy service tests
 tests/regression.test.js # regression + security assertions

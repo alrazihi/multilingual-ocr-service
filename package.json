@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node app.js",
     "test": "node --test tests/*.test.js",
+    "evaluate": "node benchmarks/multilingual-golden/benchmark.js",
     "dev": "node --watch app.js"
   },
   "keywords": [

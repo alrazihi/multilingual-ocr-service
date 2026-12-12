@@ -6,6 +6,23 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed (repository organisation, branch `chore/repository-organisation`)
+
+- Documentation reorganised under `docs/` (`architecture/`, `api/`,
+  `development/`, `deployment/`, `security/`, `testing/`, `decisions/`,
+  `historical/`, `phase4c/review-package/`); historical phase/security/UI
+  reports and the pre-remediation `REVIEW.md` moved to `docs/historical/`
+  with `git mv` (history preserved). Brand assets moved
+  `assets/` -> `public/assets/`. Dead `public/style.css` removed.
+- No runtime, API contract, schema, or environment-variable changes.
+  Tooling fixes only: `npm run evaluate` script added (golden-corpus
+  harness), `evaluate.yml` artifact step removed (harness writes no file),
+  `Dockerfile.prod` no longer copies the git-ignored `eng.traineddata`,
+  `docker-compose.prod.yml` build paths corrected and the Prometheus
+  service (missing config file) removed; `API_KEYS` is now a required
+  compose variable with no default secret.
+
+
 ### Changed
 
 - **Rebranding (preparation):** product renamed from
