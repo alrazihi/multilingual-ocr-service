@@ -64,3 +64,8 @@ reports must keep working). Start here.
 - [`legal/LICENSING.md`](legal/LICENSING.md) — PolyForm Noncommercial terms, prior-MIT preservation
 - [`legal/THIRD_PARTY_LICENSES.md`](legal/THIRD_PARTY_LICENSES.md) — dependency license inventory
 - [`legal/PREVIOUS_LICENSE_MIT.txt`](legal/PREVIOUS_LICENSE_MIT.txt) — preserved previous MIT text
+
+### Brand assets
+
+- [`../assets/logo.svg`](../assets/logo.svg) / `logo.png` — Sowft DocuCore "Core D" logo (original)
+- [`../assets/social-preview.svg`](../assets/social-preview.svg) / `social-preview.png` — GitHub social preview (1280×640)

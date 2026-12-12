@@ -1,6 +1,7 @@
-# Contributing
+# Contributing to Sowft DocuCore
 
-Thank you for your interest in contributing. Please read this guide and the
+Thank you for your interest in contributing to Sowft DocuCore (formerly
+multilingual-ocr-service). Please read this guide and the
 [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ## License of contributions

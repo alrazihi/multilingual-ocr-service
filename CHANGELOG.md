@@ -6,6 +6,17 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Rebranding (preparation):** product renamed from
+  multilingual-ocr-service to **Sowft DocuCore** (Sowft) —
+  "Intelligent Document Processing, From Scanned Pages to Structured
+  Information." New logo/social-preview assets, package metadata,
+  README and presentation updates on branch `brand/sowft-docucore`.
+  No runtime/API/schema/environment changes; the GitHub repository
+  rename to `alrazihi/sowft-docucore` is prepared but pending
+  credentialed execution (see SOWFT_REBRANDING_REPORT).
+
 ## [1.1.0-rc.1] - 2026-12-12
 
 Release candidate for **Phase 4C.1 — PostgreSQL foundation**.

@@ -1,133 +1,183 @@
-﻿# multilingual-ocr-service
+﻿<p align="center">
+  <img src="assets/logo.svg" alt="Sowft DocuCore logo" width="112">
+</p>
+
+# Sowft DocuCore
 
 [![CI](https://github.com/alrazihi/multilingual-ocr-service/actions/workflows/ci.yml/badge.svg)](https://github.com/alrazihi/multilingual-ocr-service/actions/workflows/ci.yml)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
-A multilingual OCR and document-processing service (English, Arabic,
-French) built with Node.js, Express, Tesseract.js and Sharp. It combines
-OCR extraction, Arabic/French text analysis, a multi-tenant document
-repository with versioning and review workflows, and a small automation
-layer (pipelines, executions, webhooks).
+**Intelligent Document Processing, From Scanned Pages to Structured Information.**
 
-**Status:** release candidate. Phase 4C.1 adds an opt-in PostgreSQL
-persistence foundation (migrations, row-level security, durable HTTP
-boundary) alongside the existing SQLite persistence. **SQLite remains
-the production backend; PostgreSQL is not the production backend.**
-See [Current maturity and limitations](#current-maturity-and-limitations).
+Sowft DocuCore is a multilingual document intelligence platform for OCR,
+document processing, extraction, correction, review and enterprise-grade
+persistence. It turns scanned pages and uploaded documents into managed,
+versioned, auditable records — with human correction and review built in,
+not bolted on.
+
+**Status:** release candidate (`1.1.0-rc.1`). Phase 4C.1 adds an opt-in
+PostgreSQL persistence foundation alongside the existing SQLite
+persistence. **SQLite remains the production backend; PostgreSQL is not
+the production backend.** This rebrand (branch `brand/sowft-docucore`)
+does not change any runtime behavior, API contract, schema, or
+environment variable.
 
 > **License:** first-party code is licensed under the PolyForm
 > Noncommercial License 1.0.0 — **commercial use is prohibited**.
-> See [License](#license) below and `docs/legal/LICENSING.md`.
+> See [License](#license) and `docs/legal/LICENSING.md`.
+
+## Product overview
+
+DocuCore processes documents end to end: ingestion, OCR/text extraction
+in English, Arabic and French, field-level human correction, structured
+review with approve/reject lifecycle, immutable version history, audit
+trails, and tenant-isolated persistence — exposed through a REST API and
+a bundled web workspace.
 
 ## Capabilities
 
+Implemented today:
+
 - **Multilingual OCR** — English (`eng`), Arabic (`ara`), French (`fra`),
   including combinations such as `eng+ara+fra`.
-- **Image preprocessing** with Sharp (grayscale/normalization pipeline)
-  before OCR; PDF text extraction with pdf-parse.
-- **Batch OCR** — up to 10 files per request.
-- **Arabic and French text endpoints** — normalization and analysis
-  (`/text/arabic/*`, `/text/french/*`).
-- **Document repository** — multi-tenant documents with metadata, tags,
-  versions, retention policies, legal holds, access control, and search.
-- **Review workstation** — review tasks, assignments, records,
-  corrections with approval/rejection lifecycle.
-- **Automation** — pipelines, executions, webhook registration/delivery,
-  and an OpenAPI document at `/api/v1/openapi.json`.
-- **Web UI** — static enterprise UI served from `public/ui`.
+- **Arabic, English and French document processing** — OCR plus dedicated
+  Arabic/French text normalization and analysis endpoints.
+- **Document ingestion** — single and batch upload (up to 10 files),
+  PDF text extraction, document registration via API.
+- **Text extraction** — OCR text with confidence and word counts;
+  PDF page text.
+- **Structured field handling** — documents carry metadata, tags and
+  `docType` categorization; corrections target named fields
+  (e.g. `field_total`) with original-vs-corrected values preserved.
+- **Human correction and review** — correction lifecycle
+  (create/supersede/apply/reject) and review tasks with assignments,
+  notes, and approve/reject states.
+- **Immutable document version history** — version snapshots with
+  monotonic domain versions; content protected by database triggers in
+  PostgreSQL mode.
+- **Audit trails** — per-document and global audit entries for
+  mutations (who/what/when), append-only in PostgreSQL mode.
+- **Retention and legal hold** — retention policies and legal holds
+  that block deletion/archival under hold.
+- **Tenant-aware persistence** — multi-tenant isolation in both
+  backends; database-enforced FORCE row-level security in PostgreSQL mode.
+- **PostgreSQL persistence foundation** (Phase 4C.1, opt-in) — versioned
+  migrations, durable commit-before-bytes HTTP boundary, persisted
+  idempotency, optimistic concurrency. See limitations below.
+- **SQLite persistence compatibility** — the existing production
+  backend, unchanged: write-through flush on every mutation.
+- **API integration** — REST APIs for documents, review, automation
+  (pipelines, executions, webhooks) and an OpenAPI document at
+  `/api/v1/openapi.json`; bundled web UI.
 
-## OCR and processing architecture
+Planned (not implemented — see [Roadmap](#roadmap)): production
+PostgreSQL cutover evaluation, multi-replica PostgreSQL serving,
+point-in-time recovery (WAL archiving), incremental diffing to replace
+the O(state) snapshot, additional OCR languages.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Document input<br/>upload · PDF · API] --> B[Preprocessing<br/>Sharp]
+    B --> C[OCR processing<br/>Tesseract.js eng/ara/fra]
+    B --> D[PDF text extraction<br/>pdf-parse]
+    C --> E[Extraction<br/>text · confidence · metadata]
+    D --> E
+    E --> F[Validation &amp; correction<br/>field-level corrections]
+    F --> G[Human review<br/>tasks · approve / reject]
+    G --> H[(Persistence<br/>SQLite production<br/>PostgreSQL opt-in)]
+    H --> I[API integration<br/>REST · OpenAPI · webhooks · UI]
+    J[Arabic / French text pipelines<br/>normalize · analyze] --> E
 ```
-upload (multer) -> Sharp preprocessing -> Tesseract.js (WASM, eng/ara/fra)
-                                      -> extracted text + confidence + words
-PDF upload      -> pdf-parse page text extraction
-text/arabic|french -> dedicated normalization/analysis pipelines
-```
 
-No native Tesseract binary is required; `tesseract.js` runs in-process.
-Language data (`*.traineddata`) is provided by the tesseract.js
-distribution at runtime (a local `eng.traineddata` cache may be present
-and is git-ignored).
+Actual boundaries: preprocessing and OCR run in-process (Tesseract.js
+WASM; no native Tesseract binary required). Arabic/French text
+pipelines transform plain text before it joins the same extraction
+flow. Persistence is behind one selected backend (never dual-write):
+SQLite write-through in production, or the Phase 4C.1 PostgreSQL
+tenant-slice adapter when explicitly enabled.
 
-## Persistence
+## Technology stack
 
-### SQLite (production backend)
+- **Runtime:** Node.js 24, Express 4
+- **OCR:** Tesseract.js 5 (WASM), Sharp for image preprocessing
+- **Documents:** pdf-parse, pdf-lib, mammoth, multer
+- **Persistence:** SQLite (`node:sqlite`, production) · PostgreSQL 16
+  via `pg` (opt-in foundation)
+- **Security:** helmet, CORS, express-rate-limit, jsonwebtoken (HS256),
+  API-key auth, deny-by-default RBAC
+- **Automation:** node-cron pipelines, webhooks (ssh2-sftp-client), OpenAPI
 
-- Enabled by setting `DATABASE_PATH` (or `PERSISTENCE_ENABLED=true`):
-  the write-through layer flushes domain state to SQLite on every
-  mutation through the durable write-through boundary.
-- Without `DATABASE_PATH`, persistence stays in-memory.
+No other runtimes or services are required for the core OCR/REST
+surface. See `docs/legal/THIRD_PARTY_LICENSES.md` for the full
+dependency license inventory.
 
-### PostgreSQL (Phase 4C.1 foundation — opt-in, not production)
+## Installation and setup
 
-- Selected **explicitly only**: `POSTGRES_ENABLED=true` (plus a valid
-  `DATABASE_URL` as `ocr_app`), or `PERSISTENCE_BACKEND=postgres`.
-  `DATABASE_URL` alone never selects PostgreSQL, and there is no
-  dual-write or silent fallback.
-- Versioned, checksummed migrations (`backend/migrations/postgres/`),
-  composite `(tenant_id, id)` keys, FORCE row-level security, a
-  commit-before-bytes durable HTTP boundary, persisted idempotency
-  (`Idempotency-Key`), and optimistic concurrency.
-- Single serving process assumption (see limitations).
-- Full design: [`docs/phase4c/PHASE4C_1_ARCHITECTURE.md`](docs/phase4c/PHASE4C_1_ARCHITECTURE.md),
-  [`docs/phase4c/PHASE4C_1_SCHEMA.md`](docs/phase4c/PHASE4C_1_SCHEMA.md),
-  operations runbook [`docs/phase4c/PHASE4C_1_OPERATIONS.md`](docs/phase4c/PHASE4C_1_OPERATIONS.md).
+Prerequisites: **Node.js 24** and npm. PostgreSQL 16 is only needed for
+PostgreSQL mode and its test suites. Tesseract language data is served
+by the tesseract.js distribution at runtime.
 
-## Tenant isolation and security
-
-- Authentication: `x-api-key` header (`API_KEYS`, comma-separated) or
-  `Authorization: Bearer <JWT>` (`OAUTH_SECRET`). API keys are required
-  outside local development fallback.
-- Deny-by-default RBAC: `admin`, `approver`, `reviewer`, `reader`.
-- Helmet headers, CORS restricted to `CORS_ORIGINS`, express-rate-limit
-  upload/text limiters.
-- PostgreSQL mode adds database-enforced isolation: the serving role
-  (`ocr_app`, `NOBYPASSRLS`) cannot bypass FORCE RLS policies; tenant
-  context is transaction-local and every query is also explicitly
-  tenant-predicated. See [`SECURITY.md`](SECURITY.md).
-
-## Installation
-
-Prerequisites: **Node.js 24** (the codebase uses `node:sqlite`) and npm.
-For PostgreSQL mode and its tests: a PostgreSQL 16 server.
+Linux / macOS:
 
 ```bash
+git clone https://github.com/alrazihi/multilingual-ocr-service.git
+cd multilingual-ocr-service
 npm ci
+cp .env.example .env        # edit values; set API_KEYS
+npm start                   # or: npm run dev
 ```
 
-## Development setup
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/alrazihi/multilingual-ocr-service.git
+Set-Location multilingual-ocr-service
+npm ci
+Copy-Item .env.example .env # edit values; set API_KEYS
+$env:API_KEYS = "dev-key"
+npm start                   # or: npm run dev
+```
+
+Durable SQLite across restarts: set `DATABASE_PATH` to a file path
+(e.g. `./data/ocr.db`). Without it, persistence is in-memory only.
+
+Docker:
 
 ```bash
-cp .env.example .env   # then edit values
-API_KEYS=dev-key npm run dev    # node --watch app.js
-# or: npm start                 # node app.js
+docker build -t sowft-docucore .
+docker run -p 5000:5000 -e API_KEYS=<key> sowft-docucore
 ```
 
-For durable SQLite across restarts, set `DATABASE_PATH` to a file, e.g.
-`DATABASE_PATH=./data/ocr.db`.
+(`docker-compose.prod.yml` is also provided — see limitations in the
+branding report; prefer the simple Dockerfile above.)
 
-## Environment configuration
+## Configuration
 
-See [`.env.example`](.env.example) for the full annotated list. Key
-variables:
+See [`.env.example`](.env.example) for the annotated list. Key variables:
 
 | Variable | Purpose |
 |---|---|
 | `PORT` | HTTP port (default `5000`) |
-| `API_KEYS` | Comma-separated API keys (required in production) |
+| `API_KEYS` | Comma-separated API keys (required for API access) |
 | `OAUTH_SECRET` | JWT signing secret |
 | `CORS_ORIGINS` | Allowed CORS origins |
 | `DATABASE_PATH` | SQLite file path; enables durable SQLite persistence |
 | `PERSISTENCE_REQUIRED` | Exit at startup if persistence cannot initialize |
-| `POSTGRES_ENABLED` | `true` to select PostgreSQL (opt-in) |
+| `POSTGRES_ENABLED` | `true` to select PostgreSQL (opt-in foundation) |
 | `DATABASE_URL` | `ocr_app` connection string (never selects PG alone) |
 | `DATABASE_URL_MIGRATOR` | `ocr_migrator` connection string for migrations |
 | `PHASE4C_TEST_ADMIN_URL` | Test harness admin URL (tests only) |
 
-## API overview
+Backward compatibility note: the `/api` and `/health` responses keep
+the `"service": "multilingual-ocr-service"` identifier, and existing
+environment variable names, API paths, database names, and table names
+are unchanged by this rebrand.
 
-Authenticated API access uses `x-api-key: <key>` or a Bearer JWT.
+## API
+
+Authenticated access uses `x-api-key: <key>` or a Bearer JWT.
 Full details: [`API_REFERENCE.md`](API_REFERENCE.md).
 
 | Area | Endpoints |
@@ -139,153 +189,129 @@ Full details: [`API_REFERENCE.md`](API_REFERENCE.md).
 | Review | `GET/POST /api/v1/review-tasks`, `GET/PATCH /api/v1/review-tasks/:id`, `POST /api/v1/review-tasks/:id/approve`, `POST /api/v1/review-tasks/:id/reject`, `GET /api/v1/review-tasks/stats` |
 | Automation | `POST/GET /api/v1/pipelines`, `DELETE /api/v1/pipelines/:id`, `POST /api/v1/execute`, `GET /api/v1/executions[/:id]`, `POST /api/v1/webhooks/register`, `GET /api/v1/webhooks/endpoints[/:id/deliveries]`, `POST /api/v1/webhooks/emit`, `GET /api/v1/openapi.json` |
 
-### Examples
-
-OCR a single image:
+Examples:
 
 ```bash
 curl -F "file=@image.png" -F "lang=eng" http://localhost:5000/ocr
-```
+# -> { "text": "...", "language": "eng", "confidence": 92.5, "words": 145 }
 
-```json
-{
-  "text": "Extracted text...",
-  "language": "eng",
-  "confidence": 92.5,
-  "words": 145
-}
-```
-
-Create a document (authenticated):
-
-```bash
 curl -X POST http://localhost:5000/api/v1/documents \
   -H "x-api-key: $API_KEYS" -H "Content-Type: application/json" \
   -d '{"title":"Invoice 1","docType":"invoice","extractedText":"...","metadata":{}}'
 # 201 -> { "document": { "id": "...", "title": "Invoice 1", ... } } (abbreviated)
 ```
 
-Health check:
+## Testing
 
 ```bash
-curl http://localhost:5000/health
+npm test    # node --test tests/*.test.js — 326 tests at 1.1.0-rc.1
 ```
 
-## Database setup
+- **SQLite suites** run anywhere: regression, persistence, and domain
+  tests against the frozen production backend.
+- **PostgreSQL suites** provision disposable `ocr_test_*` databases
+  against `PHASE4C_TEST_ADMIN_URL`
+  (default `postgres://postgres@127.0.0.1:5432/postgres`) and drop them
+  afterwards. When PostgreSQL is unreachable they **skip explicitly**;
+  code/migration errors still fail. CI runs them against a PostgreSQL
+  16 service. Details:
+  [`docs/phase4c/PHASE4C_1_TEST_REPORT.md`](docs/phase4c/PHASE4C_1_TEST_REPORT.md).
 
-SQLite (production): set `DATABASE_PATH` (see above) — the schema is
-created automatically on startup.
-
-PostgreSQL (foundation/opt-in):
+Database commands (PostgreSQL mode):
 
 ```bash
-# 1. Create roles once, as a superuser (see docs/phase4c/PHASE4C_1_OPERATIONS.md)
-psql -v app_pw=... -v migrator_pw=... -v backup_pw=... \
-  -f scripts/postgres-bootstrap-roles.sql
-# 2. Create the database owned by ocr_migrator, then migrate:
-DATABASE_URL_MIGRATOR=postgres://ocr_migrator:<pw>@<host>:5432/<db> \
-  node scripts/postgres-migrate.js
-# 3. Enable in the serving process:
-POSTGRES_ENABLED=true DATABASE_URL=postgres://ocr_app:<pw>@<host>:5432/<db> npm start
+node scripts/postgres-migrate.js                  # apply migrations (as ocr_migrator)
+node scripts/postgres-migrate.js --status-only    # ledger status
+node scripts/postgres-migrate-sqlite.js --sqlite <path.db>   # rehearsal into a disposable DB
+node scripts/postgres-bench.js                    # adapter benchmark (disposable DB)
 ```
 
-## Migration commands
+Role bootstrap and full runbook:
+[`docs/phase4c/PHASE4C_1_OPERATIONS.md`](docs/phase4c/PHASE4C_1_OPERATIONS.md).
 
-```bash
-node scripts/postgres-migrate.js                 # apply pending migrations
-node scripts/postgres-migrate.js --status-only   # show ledger status
-node scripts/postgres-migrate-sqlite.js --sqlite <path.db> [--keep-db] [--report <path>]
-                                               # SQLite -> PostgreSQL rehearsal (disposable target DB)
-node scripts/postgres-bench.js [--docs N] [--iterations N]
-                                               # PostgreSQL adapter benchmark (disposable DB)
-```
+## Security
 
-The SQLite rehearsal never modifies the source database and targets a
-freshly created throwaway database. Details:
-[`docs/phase4c/PHASE4C_1_MIGRATION_REHEARSAL.md`](docs/phase4c/PHASE4C_1_MIGRATION_REHEARSAL.md).
+- **Authentication:** API keys (`API_KEYS`) or HS256 Bearer JWTs
+  (`OAUTH_SECRET`); keys required outside local development fallback.
+- **Authorization:** deny-by-default RBAC (`admin`, `approver`,
+  `reviewer`, `reader`) enforced by shared middleware.
+- **Tenant isolation:** tenant-scoped domain access in SQLite mode;
+  in PostgreSQL mode additionally database-enforced FORCE row-level
+  security for the non-owner `ocr_app` role, transaction-local tenant
+  context, explicit tenant predicates, and composite tenant-bound keys.
+- **Auditability:** mutation audit entries (per-document + global),
+  immutable version/correction content in PostgreSQL mode, legal-hold
+  enforcement.
+- Helmet headers, origin-restricted CORS, upload/text rate limiting.
 
-## Tests
+See [`SECURITY.md`](SECURITY.md) for policy and private reporting, and
+[`docs/phase4c/PHASE4C_1_SECURITY.md`](docs/phase4c/PHASE4C_1_SECURITY.md)
+for the verified PostgreSQL control set.
 
-```bash
-npm test    # node --test tests/*.test.js  (326 tests at Phase 4C.1)
-```
+## Roadmap
 
-PostgreSQL suites provision disposable `ocr_test_*` databases against
-`PHASE4C_TEST_ADMIN_URL` (default `postgres://postgres@127.0.0.1:5432/postgres`)
-and drop them afterwards. When PostgreSQL is unreachable they **skip
-explicitly** (code/migration errors still fail). CI runs them against a
-PostgreSQL 16 service. See
-[`docs/phase4c/PHASE4C_1_TEST_REPORT.md`](docs/phase4c/PHASE4C_1_TEST_REPORT.md).
+Planned — **not implemented**:
 
-## Docker
-
-```bash
-docker build -t multilingual-ocr-service .
-docker run -p 5000:5000 -e API_KEYS=<key> multilingual-ocr-service
-```
-
-`docker-compose.prod.yml` is also provided for production-style deployment
-(see [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md)).
+- GitHub repository rename to `alrazihi/sowft-docucore` (prepared;
+  pending credentialed execution — see branding report).
+- Production PostgreSQL cutover evaluation (only after review/merge of
+  Phase 4C.1; SQLite remains production until then).
+- Multi-replica PostgreSQL serving (reload/notify protocol) and
+  point-in-time recovery via WAL archiving.
+- Incremental state diffing to replace the O(state) snapshot (L4).
+- `tenantId` on domain tasks/policies/holds/audit entries (L2).
+- Additional OCR languages beyond English/Arabic/French.
 
 ## Documentation
 
-- Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md),
-  [`docs/phase4c/PHASE4C_1_ARCHITECTURE.md`](docs/phase4c/PHASE4C_1_ARCHITECTURE.md)
-- Database: [`DATABASE.md`](DATABASE.md),
-  [`docs/phase4c/PHASE4C_1_SCHEMA.md`](docs/phase4c/PHASE4C_1_SCHEMA.md)
+- Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/phase4c/`](docs/phase4c/)
+- Database: [`DATABASE.md`](DATABASE.md), [`docs/phase4c/PHASE4C_1_SCHEMA.md`](docs/phase4c/PHASE4C_1_SCHEMA.md)
 - API: [`API_REFERENCE.md`](API_REFERENCE.md)
-- Deployment/operations: [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md),
-  [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md),
-  [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md),
-  [`docs/phase4c/PHASE4C_1_OPERATIONS.md`](docs/phase4c/PHASE4C_1_OPERATIONS.md)
-- Security: [`SECURITY.md`](SECURITY.md),
-  [`SECURITY_GUIDE.md`](SECURITY_GUIDE.md),
-  [`docs/phase4c/PHASE4C_1_SECURITY.md`](docs/phase4c/PHASE4C_1_SECURITY.md)
-- Phase 4C.1 set: [`docs/phase4c/`](docs/phase4c/)
-- Licensing: [`docs/legal/LICENSING.md`](docs/legal/LICENSING.md),
-  [`docs/legal/THIRD_PARTY_LICENSES.md`](docs/legal/THIRD_PARTY_LICENSES.md)
+- Deployment/operations: [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md), [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md), [`DISASTER_RECOVERY.md`](DISASTER_RECOVERY.md)
+- Index: [`docs/README.md`](docs/README.md)
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). By contributing you agree your
-contributions are licensed under the project license (PolyForm
-Noncommercial 1.0.0) — commercial contributions require prior written
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). By contributing you agree
+your contributions are licensed under the project license (PolyForm
+Noncommercial 1.0.0); commercial contributions require prior written
 agreement with the copyright holder.
 
 ## Security reporting
 
-Please do **not** open a public issue for vulnerabilities. Follow
-[`SECURITY.md`](SECURITY.md) (GitHub private vulnerability reporting).
+Do **not** open a public issue for vulnerabilities — follow
+[`SECURITY.md`](SECURITY.md).
 
 ## License
 
 Copyright (c) 2021-2026 Towfik Alrazihi.
 
-First-party code and documentation are licensed under the
-**PolyForm Noncommercial License 1.0.0** — see [`LICENSE`](LICENSE).
-**Commercial use is prohibited.** Noncommercial use (personal,
-research, educational, charitable, public-sector, and similar purposes
-as defined in the license) is permitted with attribution.
+First-party code and documentation ("Sowft DocuCore", formerly
+multilingual-ocr-service) are licensed under the **PolyForm
+Noncommercial License 1.0.0** — see [`LICENSE`](LICENSE). **Commercial
+use is prohibited.** Noncommercial use as defined in the license
+(personal, research, educational, charitable, public-sector and similar
+purposes) is permitted with attribution (Required Notice in `LICENSE`).
 
-Third-party components remain under their own licenses (inventory:
-[`docs/legal/THIRD_PARTY_LICENSES.md`](docs/legal/THIRD_PARTY_LICENSES.md)).
-Copies of this project obtained under the previous MIT License retain
-their MIT rights; see [`docs/legal/LICENSING.md`](docs/legal/LICENSING.md).
+Commercial licensing enquiries: contact the copyright holder via GitHub
+(<https://github.com/alrazihi>) for a separate written license; silence
+is not permission.
+
+Third-party components remain under their own licenses — inventory in
+[`docs/legal/THIRD_PARTY_LICENSES.md`](docs/legal/THIRD_PARTY_LICENSES.md).
+Copies obtained under the previous MIT License retain their MIT rights;
+see [`docs/legal/LICENSING.md`](docs/legal/LICENSING.md).
 
 ## Current maturity and limitations
 
 - **Release-candidate maturity.** Phase 4C.1 is a PostgreSQL
-  *foundation* on the implementation branch, pending review/merge —
-  not a production cutover and not a tagged release.
-- **SQLite remains the production persistence backend.** PostgreSQL mode
-  is opt-in for evaluation/testing of the foundation.
-- PostgreSQL mode assumes a **single serving process** (in-process
-  mutex + optimistic concurrency); multi-replica needs a
-  reload/notify protocol.
-- Known limitations L1–L7 (missing domain `tenantId` on some entities,
-  O(state) snapshot per mutation, PITR documented-only, automation
-  routes outside the durability boundary, etc.) are listed in
+  *foundation* on the implementation branch — not a production cutover
+  and not a tagged release.
+- **SQLite remains the production persistence backend.** PostgreSQL
+  mode is opt-in for evaluation/testing of the foundation.
+- PostgreSQL mode assumes a **single serving process** (L1); known
+  limitations L1–L7 are listed in
   [`docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md`](docs/phase4c/PHASE4C_1_KNOWN_LIMITATIONS.md).
 - No OCR accuracy or performance-superiority claims are made without
-  reproducible evidence; see `PERFORMANCE_REPORT.md` for historical
-  measurements and their methodology.
+  reproducible evidence.
