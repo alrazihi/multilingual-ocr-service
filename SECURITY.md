@@ -55,7 +55,33 @@ implications:
   (`auditTrail` map inside `documents.data`) and globally (`audit_log` table), ensuring
   complete mutation history survives restarts.
 
-## Data Protection
+## PostgreSQL Persistence Security (Phase 4C.1, opt-in)
 
+When PostgreSQL is explicitly enabled, tenant isolation is enforced by the
+database (FORCE row-level security for the non-owner `ocr_app` serving role,
+transaction-local tenant context, explicit tenant predicates, immutable
+version/correction triggers, append-only audit). See
+`docs/phase4c/PHASE4C_1_SECURITY.md` for the verified control set, including
+migrator-as-server refusal in production and secret-redaction rules.
+`DATABASE_URL` alone never enables PostgreSQL.
 
-Report security issues at https://github.com/Kilo-Org/kilocode/issues
+## Reporting a Vulnerability
+
+Please do **not** open a public GitHub issue for security vulnerabilities.
+
+Report privately through GitHub private vulnerability reporting for this
+repository: <https://github.com/alrazihi/multilingual-ocr-service/security/advisories/new>
+(if private reporting is unavailable in repository settings, contact the
+repository owner via <https://github.com/alrazihi> instead).
+
+Please include: affected version/commit, component, a minimal reproduction,
+impact assessment, and any suggested fix. Reports are acknowledged on a
+best-effort basis; allow reasonable time for a fix before public disclosure.
+
+## Supported Versions
+
+The project is a release candidate without a formal support policy yet.
+Security fixes are applied to `main` and the active implementation branch;
+users should upgrade to the latest published commit. Environments running
+older commits should rebase/update rather than expect backports.
+
