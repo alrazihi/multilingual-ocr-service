@@ -62,8 +62,9 @@ COPY --chown=ocr:ocr ./app.js ./app.js
 COPY --chown=ocr:ocr ./app.modular.js ./app.modular.js
 COPY --chown=ocr:ocr ./package.json ./package.json
 COPY --chown=ocr:ocr ./benchmarks/multilingual-golden ./benchmarks/multilingual-golden
-# Bundled English traineddata (offline fallback — no network needed)
-COPY --chown=ocr:ocr ./eng.traineddata ./eng.traineddata
+# NOTE: no *.traineddata files are copied in. They are git-ignored and
+# absent from a clean checkout; tesseract.js fetches language data at
+# runtime (see scripts/install-language-packs.js for offline installs).
 
 # Writable runtime dirs (owned by non-root user)
 RUN mkdir -p /app/uploads /app/logs /app/backups /app/config/engines \

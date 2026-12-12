@@ -1,16 +1,15 @@
 # =============================================================================
 # Multilingual OCR Service — Enterprise Docker Compose (Production)
-# Services: api, ocr-worker, queue (redis), metadata-db (postgres), prometheus
+# Services: api, ocr-worker, queue (redis), metadata-db (postgres)
 # Run: docker compose -f docker-compose.prod.yml up -d --build
 # =============================================================================
-version: "3.8"
 
 services:
   # --- API layer (stateless, scales horizontally) -----------------------------
   ocr-api:
     build:
-      context: ..
-      dockerfile: src/Dockerfile.prod
+      context: .
+      dockerfile: Dockerfile.prod
       args:
         - OCR_LANGS=eng ara fra
     image: sowft-docucore-api:${IMAGE_TAG:-1.0.0}
@@ -26,7 +25,7 @@ services:
       - PORT=5001
       - DATABASE_URL=${DATABASE_URL:-postgres://ocruser:ocrpass@metadata-db:5432/ocrdb}
       - REDIS_URL=${REDIS_URL:-redis://queue:6379}
-      - API_KEYS=${API_KEYS:-changeme-production-key}
+      - API_KEYS=${API_KEYS:?set API_KEYS in the environment (no default secret)}
       - OAUTH_ISSUER=${OAUTH_ISSUER:-https://auth.local/realms/ocr}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - MAX_FILE_SIZE=${MAX_FILE_SIZE:-10485760}
@@ -47,8 +46,8 @@ services:
   # --- Background OCR worker(s) ------------------------------------------------
   ocr-worker:
     build:
-      context: ..
-      dockerfile: src/Dockerfile.prod
+      context: .
+      dockerfile: Dockerfile.prod
       args:
         - OCR_LANGS=eng ara fra
     image: sowft-docucore-worker:${IMAGE_TAG:-1.0.0}
@@ -115,29 +114,9 @@ services:
     labels:
       - "com.docker.compose.project=sowft-docucore"
 
-  # --- Prometheus (metrics scraping) -------------------------------------------
-  prometheus:
-    image: prom/prometheus:v2.50.0
-    container_name: ocr-prometheus
-    restart: unless-stopped
-    command: --config.file=/etc/prometheus/prometheus.yml
-    volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ocr-prometheus-data:/prometheus
-    ports:
-      - "9090:9090"
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-    labels:
-      - "com.docker.compose.project=sowft-docucore"
-
 volumes:
   ocr-uploads:
   ocr-logs:
   ocr-config:
   ocr-redis:
   ocr-db:
-  ocr-prometheus-data:

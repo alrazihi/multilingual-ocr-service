@@ -16,9 +16,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run evaluation
+        # Corpus harness: loads the multilingual golden corpus and prints
+        # per-sample status. CER/WER aggregates are only computed when
+        # predictions are supplied (see benchmarks/README.md); the harness
+        # writes no results file, so there is deliberately no artifact
+        # upload step here. benchmarks/results.json remains a committed
+        # placeholder ("Awaiting evaluation run").
         run: npm run evaluate
-      - name: Upload results
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-results
-          path: benchmarks/results.json

@@ -70,7 +70,7 @@ migrator-as-server refusal in production and secret-redaction rules.
 Please do **not** open a public GitHub issue for security vulnerabilities.
 
 Report privately through GitHub private vulnerability reporting for this
-repository: <https://github.com/alrazihi/multilingual-ocr-service/security/advisories/new>
+repository: <https://github.com/alrazihi/sowft-docucore/security/advisories/new>
 (if private reporting is unavailable in repository settings, contact the
 repository owner via <https://github.com/alrazihi> instead).
 

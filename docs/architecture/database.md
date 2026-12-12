@@ -1,4 +1,4 @@
-# DATABASE.md — SQLite Durable Persistence (Phase 4B.2 — Production Hardening)
+# SQLite Durable Persistence (Phase 4B.2 — Production Hardening)
 
 ## Overview
 

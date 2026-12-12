@@ -1,5 +1,13 @@
 # Hostile Review: multilingual-ocr-service
 
+> **Status (repository organisation, Dec 2026):** historical record, moved
+> unchanged from the repository root. Most findings below were addressed by
+> later commits; see the rerun in `docs/hostile-review.md` for the
+> point-by-point status. Verified fixed include: clean (credential-free)
+> git remote, frontend wired to `POST /ocr`, French accents preserved,
+> Arabic corrections opt-in, single Arabic pipeline, `/text/*` endpoints,
+> OCR timeout + scheduler reuse, restricted CORS, env-based configuration.
+
 **Reviewer stance:** independent open-source reviewer.  
 **Verdict upfront:** this project is not production-ready, and several issues are critical enough that I would block any deployment or adoption in current form.
 

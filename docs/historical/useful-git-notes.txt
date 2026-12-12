@@ -1,3 +1,6 @@
+Historical note (moved from repository-root useful.txt during the
+repository organisation; retained for reference, not project documentation):
+
 Undo a commit & redo 
 
 $ git commit -m "Something terribly misguided" # (0: Your Accident)

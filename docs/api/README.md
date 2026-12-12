@@ -1,3 +1,8 @@
+> API contract reference for Sowft DocuCore. Endpoint inventory
+> verified against `app.js` route registrations during the repository
+> organisation (Dec 2026). `/api` and `/health` keep the legacy
+> `"service": "multilingual-ocr-service"` identifier for compatibility.
+
 # API Reference — Multilingual OCR Service
 
 ## Base URL
