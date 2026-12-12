@@ -39,9 +39,8 @@ jobs:
       - name: Run tests (SQLite regression + PostgreSQL suites)
         run: |
           set -o pipefail
-          pg_dump --version || echo "pg_dump not available on runner"
-          psql --version || echo "psql not available on runner"
-          npm test 2>&1 | tee test-output.log
+          { pg_dump --version || echo "pg_dump not available on runner"; psql --version || echo "psql not available on runner"; } 2>&1 | tee test-output.log
+          npm test 2>&1 | tee -a test-output.log
         env:
           CI: "true"
           PHASE4C_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
@@ -67,9 +66,12 @@ jobs:
           for line in lines:
               if line.startswith("ℹ "):
                   print(f"::error title=test-counts::{esc(line)}")
+          interesting = [l for l in lines if any(k in l for k in ("pg_dump", "pg_restore", "FATAL", "server version", "unsupported")) and "✔" not in l]
+          for n, line in enumerate(interesting[:15]):
+              print(f"::error title=pgdiag-{n}::{esc(line)}")
           idx = next((i for i, l in enumerate(lines) if "failing tests:" in l), None)
-          section = lines[idx:idx + 60] if idx is not None else lines[-30:]
-          for line in section:
-              if line.strip():
-                  print(f"::error title=test-failure::{esc(line)}")
+          section = lines[idx:idx + 12] if idx is not None else lines[-12:]
+          joined = "%0A".join(esc(l) for l in section if l.strip())
+          if joined:
+              print(f"::error title=failing-section::{joined}")
           PY
